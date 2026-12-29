@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
@@ -146,11 +147,11 @@ fun SplashScreen(onFinished: () -> Unit) {
 
                     // Animated Snipping Barber Scissors above hair
                     val pivot = androidx.compose.ui.geometry.Offset(w * 0.67f, h * 0.28f)
-                    androidx.compose.ui.graphics.drawscope.rotate(degrees = scissorAngle, pivot = pivot) {
+                    rotate(degrees = scissorAngle, pivot = pivot) {
                         drawLine(BarbarNavy, pivot, androidx.compose.ui.geometry.Offset(w * 0.45f, h * 0.16f), strokeWidth = 3.2.dp.toPx())
                         drawCircle(BarbarGold, radius = 6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.20f), style = eyeStroke)
                     }
-                    androidx.compose.ui.graphics.drawscope.rotate(degrees = -scissorAngle, pivot = pivot) {
+                    rotate(degrees = -scissorAngle, pivot = pivot) {
                         drawLine(Color(0xFF334155), pivot, androidx.compose.ui.geometry.Offset(w * 0.44f, h * 0.28f), strokeWidth = 3.2.dp.toPx())
                         drawCircle(BarbarGold, radius = 6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(w * 0.80f, h * 0.34f), style = eyeStroke)
                     }

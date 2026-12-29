@@ -65,8 +65,34 @@ data class BarbarUiState(
         SalonProductDto(4, "Keratin Smooth Shampoo (250ml)", "Sulfate-free frizz control shampoo", "Haircare", 499.0, 20, 9, true)
     ),
     val partnerBookings: List<BookingDto> = listOf(
-        BookingDto(501, "BRB804211", "AT_SALON", "Barbar Studio — Connaught Place", "Block B, Connaught Place, New Delhi", "2026-12-30", "10:30 AM", "4821", 498.0, "ONLINE", "ASSIGNED", listOf(BookingItemDto(1, "Classic Haircut", 299.0, 1), BookingItemDto(3, "Beard Trim & Shape", 199.0, 1))),
-        BookingDto(502, "BRB804212", "AT_HOME", "Barbar Studio — Connaught Place", "Sector 18, Noida", "2026-12-30", "01:00 PM", "7390", 799.0, "CASH", "CONFIRMED", listOf(BookingItemDto(5, "Charcoal Detox Facial", 799.0, 1)))
+        BookingDto(
+            id = 501,
+            bookingCode = "BRB804211",
+            serviceMode = "AT_SALON",
+            salonName = "Barbar Studio — Connaught Place",
+            addressSnapshot = "Block B, Connaught Place, New Delhi",
+            appointmentDate = "2026-12-30",
+            slotTime = "10:30 AM",
+            serviceOtp = "4821",
+            totalAmount = 498.0,
+            paymentMode = "ONLINE",
+            bookingStatus = "ASSIGNED",
+            items = listOf(BookingItemDto(1, "Classic Haircut", 299.0, 1), BookingItemDto(3, "Beard Trim & Shape", 199.0, 1))
+        ),
+        BookingDto(
+            id = 502,
+            bookingCode = "BRB804212",
+            serviceMode = "AT_HOME",
+            salonName = "Barbar Studio — Connaught Place",
+            addressSnapshot = "Sector 18, Noida",
+            appointmentDate = "2026-12-30",
+            slotTime = "01:00 PM",
+            serviceOtp = "7390",
+            totalAmount = 799.0,
+            paymentMode = "CASH",
+            bookingStatus = "CONFIRMED",
+            items = listOf(BookingItemDto(5, "Charcoal Detox Facial", 799.0, 1))
+        )
     ),
     val c2bRequests: List<CustomerRequestDto> = listOf(
         CustomerRequestDto(

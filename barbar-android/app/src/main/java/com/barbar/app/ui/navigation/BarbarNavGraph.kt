@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Home
@@ -90,7 +91,7 @@ fun BarbarApp(viewModel: BarbarViewModel) {
                         Triple("partner_bookings", "Bookings", Icons.Default.EventNote),
                         Triple("partner_tally", "Daily Tally", Icons.Default.ContentCut),
                         Triple("partner_store", "Catalog", Icons.Default.Inventory2),
-                        Triple("partner_billing", "Renew", Icons.Default.Payments)
+                        Triple("partner_billing", "Renew", Icons.Default.CreditCard)
                     )
                     partnerItems.forEach { (route, label, icon) ->
                         val tabEnabled = !isExpired || route == "partner_billing"
