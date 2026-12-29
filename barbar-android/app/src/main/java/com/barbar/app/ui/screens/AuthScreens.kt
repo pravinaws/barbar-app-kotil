@@ -461,21 +461,62 @@ fun LoginScreen(
     }
 
     if (otpSentChannel != null) {
+        var resendSeconds by remember(otpSentChannel) { mutableIntStateOf(30) }
+        LaunchedEffect(otpSentChannel, resendSeconds) {
+            if (resendSeconds > 0) {
+                delay(1000L)
+                resendSeconds -= 1
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { otpSentChannel = null },
-            title = { Text("Verify OTP ($otpSentChannel)", fontWeight = FontWeight.Bold) },
+            title = { Text("Verify $otpSentChannel OTP", fontWeight = FontWeight.Bold) },
             text = {
-                Column {
-                    Text("Enter the 6-digit OTP sent to +91 $mobile (Dev OTP: 123456)", fontSize = 13.sp, color = BarbarTextMuted)
-                    Spacer(Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Enter the 6-digit OTP sent via ${if (otpSentChannel == "WHATSAPP") "Meta WhatsApp" else "SMS"} to +91 $mobile",
+                        fontSize = 13.sp,
+                        color = BarbarTextMuted
+                    )
                     OutlinedTextField(
                         value = otpCode,
                         onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) otpCode = it },
-                        placeholder = { Text("123456") },
+                        placeholder = { Text("6-digit OTP") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (resendSeconds > 0) "Didn't receive? Resend in ${resendSeconds}s" else "Didn't receive OTP?",
+                            fontSize = 12.sp,
+                            color = BarbarTextMuted
+                        )
+                        TextButton(
+                            enabled = resendSeconds == 0,
+                            onClick = {
+                                viewModel.resendOtp(mobile, otpSentChannel ?: "WHATSAPP") {
+                                    resendSeconds = 30
+                                }
+                            }
+                        ) {
+                            Text(
+                                "Resend OTP",
+                                color = if (resendSeconds == 0) BarbarNavy else BarbarTextMuted,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -486,9 +527,10 @@ fun LoginScreen(
                             onAuthenticated(role)
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue)
+                    enabled = otpCode.length == 6,
+                    colors = ButtonDefaults.buttonColors(containerColor = BarbarNavy)
                 ) {
-                    Text("Verify & Continue")
+                    Text("Verify & Login")
                 }
             },
             dismissButton = {

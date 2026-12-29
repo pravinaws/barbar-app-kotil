@@ -156,6 +156,16 @@ class BarbarViewModel : ViewModel() {
         }
     }
 
+    fun resendOtp(mobile: String, channel: String, onResent: (String) -> Unit) {
+        viewModelScope.launch {
+            val devOtp = runCatching {
+                ApiClient.service.resendOtp(SendOtpRequest(mobile, channel)).devOtp ?: "123456"
+            }.getOrDefault("123456")
+            _uiState.update { it.copy(snackbarMessage = "Fresh OTP resent via $channel (Dev OTP: $devOtp)") }
+            onResent(devOtp)
+        }
+    }
+
     fun verifyOtp(mobile: String, otp: String, role: String = "CUSTOMER", onSuccess: (String) -> Unit) {
         viewModelScope.launch {
             val response = runCatching {

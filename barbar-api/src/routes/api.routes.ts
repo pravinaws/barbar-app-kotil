@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { isMysqlActive } from '../config/db';
 import { store } from '../data/store';
 import { AuthenticatedRequest, optionalAuth, requireAuth, signToken } from '../middleware/auth.middleware';
+import { sendWhatsappOtpViaMeta } from '../services/whatsapp.service';
 
 export const apiRouter = Router();
 
@@ -35,18 +36,74 @@ apiRouter.get('/health', (_req, res) => {
   });
 });
 
-// --- AUTH (IMG_5594, IMG_5592) ---
+// --- AUTH (IMG_5594, IMG_5592) — Meta WhatsApp Cloud API + SMS OTP + Resend ---
 apiRouter.post('/auth/send-otp', async (req, res) => {
-  const { mobile, channel = 'SMS' } = req.body as { mobile?: string; channel?: 'SMS' | 'WHATSAPP' };
+  const { mobile, channel = 'WHATSAPP' } = req.body as { mobile?: string; channel?: 'SMS' | 'WHATSAPP' };
   if (!mobile || !/^\d{10}$/.test(mobile)) {
     res.status(400).json({ success: false, message: 'Please enter a valid 10-digit mobile number' });
     return;
   }
-  const devOtp = await store.saveOtp(mobile, channel === 'WHATSAPP' ? 'WHATSAPP' : 'SMS');
+  const resolvedChannel = channel === 'SMS' ? 'SMS' : 'WHATSAPP';
+  const { code } = await store.saveOtp(mobile, resolvedChannel, false);
+
+  let provider = 'sms_dev';
+  let messageId: string | undefined;
+  if (resolvedChannel === 'WHATSAPP') {
+    const wa = await sendWhatsappOtpViaMeta(mobile, code);
+    if (!wa.delivered) {
+      res.status(502).json({ success: false, message: `WhatsApp delivery failed: ${wa.error}` });
+      return;
+    }
+    provider = wa.provider;
+    messageId = wa.messageId;
+  }
+
   res.json({
     success: true,
-    message: `OTP sent via ${channel}`,
-    devOtp, // Returned in dev mode for quick testing
+    channel: resolvedChannel,
+    provider,
+    messageId,
+    resendAfterSeconds: 30,
+    expiresInSeconds: 300,
+    message: `OTP sent via ${resolvedChannel}`,
+    devOtp: provider === 'meta_whatsapp_cloud_api' ? undefined : code,
+  });
+});
+
+apiRouter.post('/auth/resend-otp', async (req, res) => {
+  const { mobile, channel = 'WHATSAPP' } = req.body as { mobile?: string; channel?: 'SMS' | 'WHATSAPP' };
+  if (!mobile || !/^\d{10}$/.test(mobile)) {
+    res.status(400).json({ success: false, message: 'Please enter a valid 10-digit mobile number' });
+    return;
+  }
+  const resolvedChannel = channel === 'SMS' ? 'SMS' : 'WHATSAPP';
+  const { code, waitSeconds } = await store.saveOtp(mobile, resolvedChannel, true);
+  if (waitSeconds > 0) {
+    res.status(429).json({
+      success: false,
+      waitSeconds,
+      message: `Please wait ${waitSeconds}s before resending OTP`,
+    });
+    return;
+  }
+
+  let provider = 'sms_dev';
+  if (resolvedChannel === 'WHATSAPP') {
+    const wa = await sendWhatsappOtpViaMeta(mobile, code);
+    if (!wa.delivered) {
+      res.status(502).json({ success: false, message: `WhatsApp resend failed: ${wa.error}` });
+      return;
+    }
+    provider = wa.provider;
+  }
+
+  res.json({
+    success: true,
+    channel: resolvedChannel,
+    provider,
+    resendAfterSeconds: 30,
+    message: `Fresh OTP resent via ${resolvedChannel}`,
+    devOtp: provider === 'meta_whatsapp_cloud_api' ? undefined : code,
   });
 });
 

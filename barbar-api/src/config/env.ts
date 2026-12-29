@@ -15,4 +15,11 @@ export const env = {
     database: process.env.DB_NAME || 'barbar_db',
   },
   useMockDb: process.env.USE_MOCK_DB !== 'false',
+  metaWhatsapp: {
+    apiVersion: process.env.META_WA_API_VERSION || 'v21.0',
+    phoneNumberId: process.env.META_WA_PHONE_NUMBER_ID || '',
+    accessToken: process.env.META_WA_ACCESS_TOKEN || '',
+    templateName: process.env.META_WA_TEMPLATE_NAME || 'barbar_otp_auth',
+    countryCode: process.env.META_WA_COUNTRY_CODE || '91',
+  },
 };

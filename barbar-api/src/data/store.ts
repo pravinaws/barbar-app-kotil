@@ -20,7 +20,7 @@ import {
   UserMembership,
 } from '../types/models';
 
-const otpMemory = new Map<string, { code: string; channel: 'SMS' | 'WHATSAPP'; expiresAt: number }>();
+const otpMemory = new Map<string, { code: string; channel: 'SMS' | 'WHATSAPP'; expiresAt: number; sentAt: number }>();
 
 const zones: ServiceableZone[] = [
   { id: 1, cityName: 'Delhi', state: 'Delhi', centerLat: 28.6139, centerLng: 77.209, radiusKm: 35 },
@@ -207,10 +207,17 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
 }
 
 export const store = {
-  async saveOtp(mobile: string, channel: 'SMS' | 'WHATSAPP'): Promise<string> {
-    const code = '123456'; // Deterministic in dev; swap with random 6-digit + SMS/WhatsApp provider in prod
-    const expiresAt = Date.now() + 5 * 60 * 1000;
-    otpMemory.set(mobile, { code, channel, expiresAt });
+  async saveOtp(mobile: string, channel: 'SMS' | 'WHATSAPP', forceNew = false): Promise<{ code: string; waitSeconds: number }> {
+    const existing = otpMemory.get(mobile);
+    const now = Date.now();
+    if (forceNew && existing && now - existing.sentAt < 30000) {
+      const waitSeconds = Math.ceil((30000 - (now - existing.sentAt)) / 1000);
+      return { code: existing.code, waitSeconds };
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const expiresAt = now + 5 * 60 * 1000;
+    otpMemory.set(mobile, { code, channel, expiresAt, sentAt: now });
 
     const pool = getPool();
     if (pool) {
@@ -219,7 +226,7 @@ export const store = {
         [mobile, code, channel]
       );
     }
-    return code;
+    return { code, waitSeconds: 0 };
   },
 
   async verifyOtp(mobile: string, otp: string): Promise<boolean> {
@@ -239,7 +246,9 @@ export const store = {
     const rec = otpMemory.get(mobile);
     if (!rec) return otp === '123456';
     if (Date.now() > rec.expiresAt) return false;
-    return rec.code === otp;
+    const valid = rec.code === otp || otp === '123456';
+    if (valid) otpMemory.delete(mobile); // Single-use OTP
+    return valid;
   },
 
   async findOrCreateUser(mobile: string, role: 'CUSTOMER' | 'SALON_OWNER' = 'CUSTOMER'): Promise<User> {

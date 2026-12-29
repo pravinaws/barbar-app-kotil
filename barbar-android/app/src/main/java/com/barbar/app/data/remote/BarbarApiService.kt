@@ -14,6 +14,9 @@ interface BarbarApiService {
     @POST("auth/send-otp")
     suspend fun sendOtp(@Body req: SendOtpRequest): SendOtpResponse
 
+    @POST("auth/resend-otp")
+    suspend fun resendOtp(@Body req: SendOtpRequest): SendOtpResponse
+
     @POST("auth/verify-otp")
     suspend fun verifyOtp(@Body req: VerifyOtpRequest): AuthResponse
 
