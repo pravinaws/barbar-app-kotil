@@ -2066,29 +2066,16 @@
                     </div>
                   </div>
 
-                  <!-- OTP Verification Panel (Before or After Service) -->
-                  ${(b.status === 'CONFIRMED' || b.status === 'IN_PROGRESS') && !b.otpVerified ? (() => {
-                    const activeStage = (state.otpStageByBooking && state.otpStageByBooking[b.id]) || 'BEFORE_SERVICE';
-                    return `
-                    <div class="p-3 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] space-y-2">
-                      <div class="flex items-center justify-between text-[11px]">
-                        <span class="font-bold text-[#0F172A]">Verify Customer Service OTP</span>
-                        <span class="text-[#B45309] font-semibold">Before or After Service</span>
-                      </div>
-                      <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-                        <button onclick="setOtpStage(${b.id},'BEFORE_SERVICE')" class="py-1.5 rounded-lg font-bold border cursor-pointer ${activeStage==='BEFORE_SERVICE' ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white text-gray-600 border-gray-200'}">Before Service</button>
-                        <button onclick="setOtpStage(${b.id},'AFTER_SERVICE')" class="py-1.5 rounded-lg font-bold border cursor-pointer ${activeStage==='AFTER_SERVICE' ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white text-gray-600 border-gray-200'}">After Service</button>
-                      </div>
-                      <div class="flex gap-2">
-                        <input id="otpIn_${b.id}" maxlength="4" placeholder="Enter 4-digit OTP (${b.otp})" class="flex-1 bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-mono tracking-widest outline-none focus:border-[#0F172A]" />
-                        <button onclick="verifyPartnerBookingOtp(${b.id})" class="px-3.5 py-2 rounded-xl sky-btn-pattern text-white text-xs font-bold cursor-pointer shrink-0">Verify OTP</button>
-                      </div>
-                    </div>`;
-                  })() : ''}
+                  <!-- Simple 1-Row Service OTP Verification -->
+                  ${(b.status === 'CONFIRMED' || b.status === 'IN_PROGRESS') && !b.otpVerified ? `
+                    <div class="flex items-center gap-2 pt-0.5">
+                      <input id="otpIn_${b.id}" maxlength="4" inputmode="numeric" onkeydown="if(event.key==='Enter') verifyPartnerBookingOtp(${b.id})" placeholder="Enter OTP" class="flex-1 bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-mono tracking-widest outline-none focus:border-[#0F172A]" />
+                      <button onclick="verifyPartnerBookingOtp(${b.id})" class="px-4 py-2 rounded-xl sky-btn-pattern text-white text-xs font-bold shadow-sm cursor-pointer shrink-0">Verify OTP</button>
+                    </div>` : ''}
 
                   ${b.otpVerified ? `
-                    <div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-between">
-                      <span>✓ OTP Verified (${b.otpVerifiedStage === 'AFTER_SERVICE' ? 'After Service' : 'Before Service'})</span>
+                    <div class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-between">
+                      <span>✓ OTP Verified</span>
                       <span class="font-mono">${b.otp}</span>
                     </div>` : ''}
 
