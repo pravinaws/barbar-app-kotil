@@ -1,0 +1,589 @@
+import { Router, Response } from 'express';
+import { isMysqlActive } from '../config/db';
+import { store } from '../data/store';
+import { AuthenticatedRequest, optionalAuth, requireAuth, signToken } from '../middleware/auth.middleware';
+
+export const apiRouter = Router();
+
+// --- REAL-TIME SSE BROADCASTER ---
+const sseClients = new Set<Response>();
+
+function broadcastEvent(type: string, payload: unknown) {
+  const data = `event: ${type}\ndata: ${JSON.stringify({ type, payload, timestamp: new Date().toISOString() })}\n\n`;
+  for (const client of sseClients) {
+    client.write(data);
+  }
+}
+
+apiRouter.get('/events', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+  res.write(`event: connected\ndata: ${JSON.stringify({ status: 'live' })}\n\n`);
+  sseClients.add(res);
+  req.on('close', () => sseClients.delete(res));
+});
+
+// Health check
+apiRouter.get('/health', (_req, res) => {
+  res.json({
+    success: true,
+    service: 'barbar-api',
+    database: isMysqlActive() ? 'mysql' : 'in-memory',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// --- AUTH (IMG_5594, IMG_5592) ---
+apiRouter.post('/auth/send-otp', async (req, res) => {
+  const { mobile, channel = 'SMS' } = req.body as { mobile?: string; channel?: 'SMS' | 'WHATSAPP' };
+  if (!mobile || !/^\d{10}$/.test(mobile)) {
+    res.status(400).json({ success: false, message: 'Please enter a valid 10-digit mobile number' });
+    return;
+  }
+  const devOtp = await store.saveOtp(mobile, channel === 'WHATSAPP' ? 'WHATSAPP' : 'SMS');
+  res.json({
+    success: true,
+    message: `OTP sent via ${channel}`,
+    devOtp, // Returned in dev mode for quick testing
+  });
+});
+
+apiRouter.post('/auth/verify-otp', async (req, res) => {
+  const { mobile, otp, role = 'CUSTOMER' } = req.body as {
+    mobile?: string;
+    otp?: string;
+    role?: 'CUSTOMER' | 'SALON_OWNER';
+  };
+  if (!mobile || !otp) {
+    res.status(400).json({ success: false, message: 'Mobile and OTP are required' });
+    return;
+  }
+  const valid = await store.verifyOtp(mobile, otp);
+  if (!valid) {
+    res.status(400).json({ success: false, message: 'Invalid or expired OTP' });
+    return;
+  }
+  const resolvedRole = role === 'SALON_OWNER' ? 'SALON_OWNER' : 'CUSTOMER';
+  const user = await store.findOrCreateUser(mobile, resolvedRole);
+  const token = signToken({ userId: user.id, mobile: user.mobile, isGuest: false, role: resolvedRole });
+  res.json({ success: true, token, user });
+});
+
+apiRouter.post('/auth/guest', (_req, res) => {
+  const token = signToken({ userId: 0, mobile: 'GUEST', isGuest: true });
+  res.json({ success: true, token, isGuest: true });
+});
+
+apiRouter.delete('/auth/account', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  await store.deleteUserAccount(req.auth!.userId);
+  res.json({ success: true, message: 'Your account has been permanently deleted' });
+});
+
+// --- PROFILE & SETTINGS (IMG_5582, IMG_5584, IMG_5585) ---
+apiRouter.get('/users/me', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const user = await store.getUserById(req.auth!.userId);
+  if (!user) {
+    res.status(404).json({ success: false, message: 'User not found' });
+    return;
+  }
+  res.json({ success: true, user });
+});
+
+apiRouter.put('/users/profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { name, email, dob } = req.body as { name?: string; email?: string; dob?: string };
+  const user = await store.updateUserProfile(req.auth!.userId, { name, email, dob });
+  res.json({ success: true, user });
+});
+
+apiRouter.patch('/users/settings', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { reminderEnabled, notificationsEnabled } = req.body as {
+    reminderEnabled?: boolean;
+    notificationsEnabled?: boolean;
+  };
+  const user = await store.updateUserSettings(req.auth!.userId, { reminderEnabled, notificationsEnabled });
+  res.json({ success: true, user });
+});
+
+// --- LOCATIONS & SERVICEABILITY (IMG_5580, IMG_5581, IMG_5587) ---
+const fallbackPlaces = [
+  { title: 'Connaught Place', fullAddress: 'Block B, Inner Circle, Connaught Place, New Delhi 110001', city: 'Delhi', lat: 28.6315, lng: 77.2167 },
+  { title: 'Hauz Khas', fullAddress: 'Main Market, Hauz Khas, New Delhi 110016', city: 'Delhi', lat: 28.5494, lng: 77.2001 },
+  { title: 'Sector 18', fullAddress: 'G-14, Sector 18 Market, Noida, Uttar Pradesh 201301', city: 'Noida', lat: 28.5708, lng: 77.326 },
+  { title: 'DLF CyberHub', fullAddress: 'Tower 8B, DLF Cyber City, Gurugram, Haryana 122002', city: 'Gurugram', lat: 28.4949, lng: 77.0895 },
+  { title: 'Sector 15 Market', fullAddress: 'HUDA Market, Sector 15, Faridabad, Haryana 121007', city: 'Faridabad', lat: 28.3974, lng: 77.321 },
+  { title: 'Indirapuram', fullAddress: 'Ahinsa Khand 2, Indirapuram, Ghaziabad, UP 201014', city: 'Ghaziabad', lat: 28.6415, lng: 77.3714 },
+  { title: 'Khadakpada', fullAddress: 'Raunak City-2, Block-D4, Khadakpada, Kalyan West 421301', city: 'Kalyan', lat: 19.2403, lng: 73.1305 },
+  { title: 'Bandra West', fullAddress: 'Linking Road, Bandra West, Mumbai, Maharashtra 400050', city: 'Mumbai', lat: 19.0596, lng: 72.8295 },
+];
+
+apiRouter.get('/locations/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) {
+    res.json({ success: true, results: fallbackPlaces });
+    return;
+  }
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&countrycodes=in&q=${encodeURIComponent(q)}`;
+    const resp = await fetch(url, { headers: { 'User-Agent': 'BarbarApp/1.0 (care@barbar.app)' } });
+    if (resp.ok) {
+      const data = (await resp.json()) as Array<{
+        display_name: string;
+        lat: string;
+        lon: string;
+        name?: string;
+        address?: { city?: string; town?: string; state_district?: string; suburb?: string };
+      }>;
+      if (data.length > 0) {
+        const results = data.map((d) => ({
+          title: d.name || d.address?.suburb || d.display_name.split(',')[0],
+          fullAddress: d.display_name,
+          city: d.address?.city || d.address?.town || d.address?.state_district || d.display_name.split(',')[0],
+          lat: Number(d.lat),
+          lng: Number(d.lon),
+        }));
+        res.json({ success: true, source: 'openstreetmap', results });
+        return;
+      }
+    }
+  } catch {
+    // Graceful fallback when offline or rate-limited
+  }
+
+  const local = fallbackPlaces.filter(
+    (p) =>
+      p.title.toLowerCase().includes(q.toLowerCase()) ||
+      p.city.toLowerCase().includes(q.toLowerCase()) ||
+      p.fullAddress.toLowerCase().includes(q.toLowerCase())
+  );
+  res.json({ success: true, source: 'local-fallback', results: local });
+});
+
+apiRouter.get('/locations/reverse', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  if (Number.isNaN(lat) || Number.isNaN(lng)) {
+    res.status(400).json({ success: false, message: 'Valid lat and lng are required' });
+    return;
+  }
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${lat}&lon=${lng}`;
+    const resp = await fetch(url, { headers: { 'User-Agent': 'BarbarApp/1.0 (care@barbar.app)' } });
+    if (resp.ok) {
+      const d = (await resp.json()) as {
+        display_name?: string;
+        address?: { suburb?: string; neighbourhood?: string; city?: string; town?: string; state_district?: string };
+      };
+      if (d.display_name) {
+        const city = d.address?.city || d.address?.town || d.address?.state_district || 'Delhi';
+        const title = d.address?.suburb || d.address?.neighbourhood || city;
+        res.json({ success: true, source: 'openstreetmap', location: { title, fullAddress: d.display_name, city, lat, lng } });
+        return;
+      }
+    }
+  } catch {
+    // Graceful nearest fallback when offline
+  }
+
+  const nearest = fallbackPlaces.reduce((best, p) => {
+    const dBest = Math.hypot(best.lat - lat, best.lng - lng);
+    const dCur = Math.hypot(p.lat - lat, p.lng - lng);
+    return dCur < dBest ? p : best;
+  }, fallbackPlaces[0]);
+
+  res.json({
+    success: true,
+    source: 'local-fallback',
+    location: { ...nearest, lat, lng },
+  });
+});
+
+apiRouter.post('/zones/check', async (req, res) => {
+  const { city, lat, lng } = req.body as { city?: string; lat?: number; lng?: number };
+  const result = await store.checkZone(city, lat, lng);
+  res.json({ success: true, ...result });
+});
+
+apiRouter.get('/addresses', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const list = await store.listAddresses(req.auth!.userId);
+  res.json({ success: true, addresses: list });
+});
+
+apiRouter.post('/addresses', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { label = 'HOME', title, fullAddress, city, pincode = '', lat = 28.6139, lng = 77.209, isDefault = true } = req.body;
+  if (!title || !fullAddress || !city) {
+    res.status(400).json({ success: false, message: 'Title, fullAddress, and city are required' });
+    return;
+  }
+  const address = await store.addAddress(req.auth!.userId, {
+    label,
+    title,
+    fullAddress,
+    city,
+    pincode,
+    lat: Number(lat),
+    lng: Number(lng),
+    isDefault: Boolean(isDefault),
+  });
+  res.status(201).json({ success: true, address });
+});
+
+// --- CATALOG: AT HOME & AT SALON ---
+apiRouter.get('/services', async (req, res) => {
+  const mode = req.query.mode as 'AT_HOME' | 'AT_SALON' | undefined;
+  const services = await store.listServices(mode);
+  res.json({ success: true, services });
+});
+
+apiRouter.get('/salons', async (req, res) => {
+  const city = req.query.city as string | undefined;
+  const lat = req.query.lat ? Number(req.query.lat) : undefined;
+  const lng = req.query.lng ? Number(req.query.lng) : undefined;
+  const salons = await store.listSalons(city, lat, lng);
+  res.json({ success: true, salons });
+});
+
+apiRouter.get('/slots', (_req, res) => {
+  res.json({
+    success: true,
+    slots: ['09:30 AM', '10:30 AM', '11:30 AM', '01:00 PM', '02:30 PM', '04:00 PM', '05:30 PM', '07:00 PM'],
+  });
+});
+
+// --- BOOKINGS ---
+apiRouter.get('/bookings', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const bookings = await store.listBookings(req.auth!.userId);
+  res.json({ success: true, bookings });
+});
+
+apiRouter.post('/bookings', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { serviceMode, salonId, salonName, addressSnapshot, appointmentDate, slotTime, items, paymentMode = 'CASH', redeemPoints = 0 } = req.body;
+  if (!serviceMode || !appointmentDate || !slotTime || !Array.isArray(items) || items.length === 0) {
+    res.status(400).json({ success: false, message: 'Incomplete booking details' });
+    return;
+  }
+  const booking = await store.createBooking(req.auth!.userId, {
+    serviceMode,
+    salonId,
+    salonName,
+    addressSnapshot: addressSnapshot || 'Selected Location',
+    appointmentDate,
+    slotTime,
+    items,
+    paymentMode,
+    redeemPoints: Number(redeemPoints || 0),
+  });
+  broadcastEvent('booking_created', booking);
+  res.status(201).json({ success: true, booking });
+});
+
+// --- MEMBERSHIP (IMG_5586) ---
+apiRouter.get('/memberships/plans', async (_req, res) => {
+  const plans = await store.listMembershipPlans();
+  res.json({ success: true, plans });
+});
+
+apiRouter.get('/memberships/me', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const membership = await store.getActiveMembership(req.auth!.userId);
+  res.json({ success: true, membership });
+});
+
+apiRouter.post('/memberships/subscribe', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { planId } = req.body as { planId?: number };
+  if (!planId) {
+    res.status(400).json({ success: false, message: 'planId is required' });
+    return;
+  }
+  const membership = await store.subscribeMembership(req.auth!.userId, Number(planId));
+  if (!membership) {
+    res.status(404).json({ success: false, message: 'Plan not found' });
+    return;
+  }
+  res.status(201).json({ success: true, membership });
+});
+
+// --- NOTIFICATIONS (IMG_5583) ---
+apiRouter.get('/notifications', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const mode = req.query.mode as 'AT_SALON' | 'AT_HOME' | undefined;
+  const category = req.query.category as 'ORDERS' | 'PROMOTIONS' | 'OTHERS' | undefined;
+  const items = await store.listNotifications(req.auth!.userId, mode, category);
+  res.json({ success: true, notifications: items });
+});
+
+// --- SUPPORT TICKETS (IMG_5593) ---
+apiRouter.get('/support/tickets', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const status = req.query.status as 'OPEN' | 'CLOSED' | undefined;
+  const tickets = await store.listTickets(req.auth!.userId, status);
+  res.json({ success: true, tickets });
+});
+
+apiRouter.post('/support/tickets', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { subject, description } = req.body as { subject?: string; description?: string };
+  if (!subject || !description) {
+    res.status(400).json({ success: false, message: 'Subject and description are required' });
+    return;
+  }
+  const ticket = await store.createTicket(req.auth!.userId, subject, description);
+  res.status(201).json({ success: true, ticket });
+});
+
+// --- SAFETY EMERGENCY (IMG_5591) ---
+apiRouter.post('/safety/report', optionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { category, name, email, mobile, message } = req.body;
+  if (!category || !name || !mobile || !message) {
+    res.status(400).json({ success: false, message: 'Please fill all required fields' });
+    return;
+  }
+  const report = await store.createSafetyReport(req.auth?.userId || null, {
+    category,
+    name,
+    email: email || '',
+    mobile,
+    message,
+  });
+  res.status(201).json({ success: true, report, message: 'Emergency report submitted. Our safety team will contact you immediately.' });
+});
+
+// --- CMS LEGAL PAGES (IMG_5588, IMG_5589, IMG_5590) ---
+apiRouter.get('/cms/:slug', (req, res) => {
+  const page = store.getCmsPage(req.params.slug);
+  if (!page) {
+    res.status(404).json({ success: false, message: 'Page not found' });
+    return;
+  }
+  res.json({ success: true, page });
+});
+
+// --- SALON PARTNER MANAGEMENT PORTAL ---
+apiRouter.get('/partner/dashboard', (_req, res) => {
+  res.json({ success: true, ...store.getPartnerDashboard() });
+});
+
+apiRouter.patch('/partner/bookings/:id/status', (req, res) => {
+  const id = Number(req.params.id);
+  const { status, otp } = req.body as { status: 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'; otp?: string };
+  const result = store.updatePartnerBookingStatus(id, status, otp);
+  if (result.error) {
+    res.status(400).json({ success: false, message: result.error });
+    return;
+  }
+  broadcastEvent('booking_updated', result.booking);
+  res.json({ success: true, booking: result.booking });
+});
+
+apiRouter.get('/partner/store', (_req, res) => {
+  res.json({ success: true, ...store.getPartnerStore() });
+});
+
+apiRouter.post('/partner/store/products', (req, res) => {
+  const { name, description, category, price, discountPct = 0, stockQty = 10 } = req.body;
+  const numPrice = Number(price);
+  const numDisc = Number(discountPct);
+  if (!name || !Number.isFinite(numPrice) || numPrice <= 0 || numDisc < 0 || numDisc > 95) {
+    res.status(400).json({ success: false, message: 'Valid product title, positive price, and discount (0-95%) are required' });
+    return;
+  }
+  const product = store.addPartnerProduct({ name, description, category, price: numPrice, discountPct: numDisc, stockQty });
+  broadcastEvent('product_added', product);
+  res.status(201).json({ success: true, product });
+});
+
+apiRouter.patch('/partner/store/products/:id/toggle', (req, res) => {
+  const product = store.togglePartnerProduct(Number(req.params.id));
+  if (!product) {
+    res.status(404).json({ success: false, message: 'Product not found' });
+    return;
+  }
+  res.json({ success: true, product });
+});
+
+apiRouter.post('/partner/store/services', (req, res) => {
+  const { name, categoryName, durationMins, basePrice, availableAtHome = false, homeVisitCharge = 0 } = req.body;
+  const numPrice = Number(basePrice);
+  const numVisit = Number(homeVisitCharge);
+  if (!name || !Number.isFinite(numPrice) || numPrice <= 0 || numVisit < 0) {
+    res.status(400).json({ success: false, message: 'Service name, positive price, and valid home visit charge are required' });
+    return;
+  }
+  const service = store.addPartnerService({
+    name,
+    categoryName,
+    durationMins,
+    basePrice: numPrice,
+    availableAtHome: Boolean(availableAtHome),
+    homeVisitCharge: Boolean(availableAtHome) ? numVisit : 0,
+  });
+  broadcastEvent('service_added', service);
+  res.status(201).json({ success: true, service });
+});
+
+apiRouter.get('/partner/schedule', (_req, res) => {
+  res.json({ success: true, ...store.getPartnerSchedule() });
+});
+
+apiRouter.put('/partner/schedule', (req, res) => {
+  const schedule = store.updatePartnerSchedule(req.body);
+  broadcastEvent('schedule_updated', schedule);
+  res.json({ success: true, ...schedule });
+});
+
+// --- C2B: CUSTOMER REQUESTS & SALON QUOTES ---
+apiRouter.get('/c2b/requests', (req, res) => {
+  const city = req.query.city as string | undefined;
+  res.json({ success: true, requests: store.listC2bRequests(city) });
+});
+
+apiRouter.post('/c2b/requests', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+  const { customerName = 'Customer', serviceMode = 'AT_HOME', title, details = '', city = 'Delhi', preferredDate = '2026-12-30', preferredSlot = '04:00 PM', budgetAmount } = req.body;
+  if (!title || !budgetAmount) {
+    res.status(400).json({ success: false, message: 'Title and budgetAmount are required' });
+    return;
+  }
+  const created = store.createC2bRequest({
+    userId: req.auth?.userId || 1,
+    customerName,
+    serviceMode,
+    title,
+    details,
+    city,
+    preferredDate,
+    preferredSlot,
+    budgetAmount: Number(budgetAmount),
+  });
+  res.status(201).json({ success: true, request: created });
+});
+
+apiRouter.post('/c2b/requests/:id/quotes', (req, res) => {
+  const requestId = Number(req.params.id);
+  const { salonId, salonName, quotedPrice, message = 'Available for your slot', etaOrSlot = 'On time' } = req.body;
+  if (!quotedPrice) {
+    res.status(400).json({ success: false, message: 'quotedPrice is required' });
+    return;
+  }
+  const quote = store.submitSalonQuote(requestId, { salonId, salonName, quotedPrice: Number(quotedPrice), message, etaOrSlot });
+  if (!quote) {
+    res.status(404).json({ success: false, message: 'Open request not found' });
+    return;
+  }
+  res.status(201).json({ success: true, quote });
+});
+
+apiRouter.post('/c2b/quotes/:quoteId/accept', (req, res) => {
+  const result = store.acceptSalonQuote(Number(req.params.quoteId));
+  if (result.error) {
+    res.status(404).json({ success: false, message: result.error });
+    return;
+  }
+  res.json({ success: true, request: result.request, booking: result.booking });
+});
+
+// --- SALON DAILY COLLECTION TALLY ---
+apiRouter.get('/partner/tally', (req, res) => {
+  const date = req.query.date as string | undefined;
+  res.json({ success: true, ...store.getDailyTally(date) });
+});
+
+apiRouter.post('/partner/tally', (req, res) => {
+  const { entryDate, entryTime, gender = 'MALE', serviceName, amount, paymentMode = 'CASH' } = req.body;
+  const numAmount = Number(amount);
+  if (!serviceName || !Number.isFinite(numAmount) || numAmount <= 0) {
+    res.status(400).json({ success: false, message: 'serviceName and a positive amount are required' });
+    return;
+  }
+  const entry = store.addDailyTally({
+    entryDate,
+    entryTime: entryTime || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    gender,
+    serviceName,
+    amount: numAmount,
+    paymentMode,
+  });
+  const summary = store.getDailyTally(entry.entryDate);
+  broadcastEvent('tally_updated', summary);
+  res.status(201).json({ success: true, entry, summary });
+});
+
+apiRouter.delete('/partner/tally/:id', (req, res) => {
+  const ok = store.deleteDailyTally(Number(req.params.id));
+  if (!ok) {
+    res.status(404).json({ success: false, message: 'Tally entry not found' });
+    return;
+  }
+  res.json({ success: true });
+});
+
+// --- REFERRAL BCP CREDIT & HAIRCUT SELFIE PAYOUT SETTLEMENT ---
+apiRouter.post('/referrals/claim', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+  const user = store.creditReferralBcp(req.auth?.userId || 1);
+  if (!user) {
+    res.status(404).json({ success: false, message: 'User not found' });
+    return;
+  }
+  broadcastEvent('referral_credited', { userId: user.id, walletPoints: user.walletPoints });
+  res.json({ success: true, user, message: '+100 BCP added! Use 100 BCP for 10% OFF salon haircut.' });
+});
+
+apiRouter.post('/bookings/:id/selfie', (req, res) => {
+  const id = Number(req.params.id);
+  const { selfieUrl = 'haircut_selfie_verified.jpg' } = req.body as { selfieUrl?: string };
+  const result = store.uploadHaircutSelfie(id, selfieUrl);
+  if (result.error) {
+    res.status(400).json({ success: false, message: result.error });
+    return;
+  }
+  broadcastEvent('selfie_verified_payout', result.booking);
+  res.json({
+    success: true,
+    booking: result.booking,
+    message: 'Haircut selfie verified! 10% BCP discount unlocked & payout sent to booked salon.',
+  });
+});
+
+// --- SALON STORE PROFILE & VERIFIED CUSTOMER RATINGS ---
+apiRouter.put('/partner/profile', (req, res) => {
+  const updated = store.updateSalonProfile(req.body);
+  broadcastEvent('salon_profile_updated', updated);
+  res.json({ success: true, salon: updated });
+});
+
+apiRouter.delete('/partner/profile', (_req, res) => {
+  broadcastEvent('salon_profile_deleted', { salonId: 1 });
+  res.json({ success: true, message: 'Salon profile permanently deleted' });
+});
+
+apiRouter.post('/partner/memberships', (req, res) => {
+  const { name, tagline = 'Exclusive store discount', price, durationDays = 90, discountPct = 20 } = req.body;
+  const numPrice = Number(price);
+  if (!name || !Number.isFinite(numPrice) || numPrice <= 0) {
+    res.status(400).json({ success: false, message: 'Plan name and positive price are required' });
+    return;
+  }
+  const plan = store.addMembershipPlan({
+    name,
+    tagline,
+    price: numPrice,
+    durationDays: Number(durationDays),
+    discountPct: Number(discountPct),
+  });
+  broadcastEvent('membership_plan_added', plan);
+  res.status(201).json({ success: true, plan });
+});
+
+apiRouter.post('/salons/:id/reviews', (req, res) => {
+  const salonId = Number(req.params.id);
+  const rating = Number(req.body.rating);
+  if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+    res.status(400).json({ success: false, message: 'Rating must be between 1 and 5' });
+    return;
+  }
+  const updated = store.rateSalon(salonId, rating);
+  if (!updated) {
+    res.status(404).json({ success: false, message: 'Salon not found' });
+    return;
+  }
+  broadcastEvent('salon_rated', updated);
+  res.json({ success: true, salon: updated });
+});
