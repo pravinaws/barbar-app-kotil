@@ -82,20 +82,23 @@ fun BarbarApp(viewModel: BarbarViewModel) {
                         )
                     }
                 }
-            } else if (currentRoute in partnerTabRoutes) {
+            } else if (currentRoute in partnerTabRoutes || currentRoute == "partner_billing") {
+                val isExpired = state.salonDaysRemaining <= 0
                 NavigationBar(containerColor = BarbarSurface, tonalElevation = 4.dp) {
                     val partnerItems = listOf(
                         Triple("partner_dashboard", "Dashboard", Icons.Default.Dashboard),
                         Triple("partner_bookings", "Bookings", Icons.Default.EventNote),
                         Triple("partner_tally", "Daily Tally", Icons.Default.ContentCut),
-                        Triple("partner_schedule", "Schedule", Icons.Default.CalendarMonth),
-                        Triple("partner_store", "Catalog", Icons.Default.Inventory2)
+                        Triple("partner_store", "Catalog", Icons.Default.Inventory2),
+                        Triple("partner_billing", "Renew", Icons.Default.Payments)
                     )
                     partnerItems.forEach { (route, label, icon) ->
+                        val tabEnabled = !isExpired || route == "partner_billing"
                         NavigationBarItem(
                             selected = currentRoute == route,
+                            enabled = tabEnabled,
                             onClick = {
-                                if (currentRoute != route) {
+                                if (tabEnabled && currentRoute != route) {
                                     navController.navigate(route) {
                                         popUpTo("partner_dashboard") { saveState = true }
                                         launchSingleTop = true
@@ -108,8 +111,8 @@ fun BarbarApp(viewModel: BarbarViewModel) {
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = BarbarSkyBlue,
                                 selectedTextColor = BarbarSkyBlue,
-                                unselectedIconColor = BarbarTextMuted,
-                                unselectedTextColor = BarbarTextMuted,
+                                unselectedIconColor = if (tabEnabled) BarbarTextMuted else Color.LightGray,
+                                unselectedTextColor = if (tabEnabled) BarbarTextMuted else Color.LightGray,
                                 indicatorColor = Color.Transparent
                             )
                         )
@@ -128,6 +131,7 @@ fun BarbarApp(viewModel: BarbarViewModel) {
                         onFinished = {
                             val nextDest = when {
                                 !state.isLoggedIn -> "login"
+                                state.userRole == "SALON_OWNER" && state.salonDaysRemaining <= 0 -> "partner_billing"
                                 state.userRole == "SALON_OWNER" -> "partner_dashboard"
                                 else -> "tab_home"
                             }
@@ -160,6 +164,21 @@ fun BarbarApp(viewModel: BarbarViewModel) {
                         onOpenSchedule = { navController.navigate("partner_schedule") },
                         onOpenStore = { navController.navigate("partner_store") },
                         onOpenTally = { navController.navigate("partner_tally") },
+                        onOpenBilling = { navController.navigate("partner_billing") },
+                        onLogout = {
+                            navController.navigate("login") { popUpTo(0) { inclusive = true } }
+                        }
+                    )
+                }
+                composable("partner_billing") {
+                    SalonRenewalScreen(
+                        state = state,
+                        viewModel = viewModel,
+                        onRenewed = {
+                            navController.navigate("partner_dashboard") {
+                                popUpTo("partner_billing") { inclusive = true }
+                            }
+                        },
                         onLogout = {
                             navController.navigate("login") { popUpTo(0) { inclusive = true } }
                         }

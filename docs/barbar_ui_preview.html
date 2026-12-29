@@ -979,14 +979,22 @@
           ['safety_emergency', 'Safety Emergency'], ['delete_account', 'Delete Account']
         ].map(mkBtn).join('');
       } else if (state.loggedInRole === 'SALON_OWNER') {
+        const isExpired = state.salonDaysRemaining <= 0;
+        const mkPartnerBtn = ([id, label]) => {
+          const locked = isExpired && id !== 'partner_billing';
+          if (locked) {
+            return `<button disabled title="Renew subscription to unlock" class="text-left px-2.5 py-1.5 rounded-lg opacity-40 cursor-not-allowed text-[var(--muted-foreground)] flex items-center justify-between"><span>${label}</span><span class="text-[10px]">🔒</span></button>`;
+          }
+          return mkBtn([id, label]);
+        };
         navEl.innerHTML = [
           ['partner_dashboard', 'Dashboard'], ['partner_bookings', `Bookings (${state.bookings.length})`],
           ['partner_tally', 'Daily Tally'], ['partner_store', 'Catalog (Store & Services)'],
-          ['partner_profile_hub', 'Salon Profile & Menu'], ['partner_billing', 'Partner Billing & Refer Salon'],
+          ['partner_profile_hub', 'Salon Profile & Menu'], ['partner_billing', 'Renew / Partner Billing'],
           ['partner_profile', 'Edit Store Profile & Logo'],
           ['partner_memberships', 'Store Memberships (Customer)'], ['partner_schedule', 'Schedule & Slots'],
           ['partner_settings', 'Salon Settings'], ['partner_delete', 'Delete Salon Profile']
-        ].map(mkBtn).join('');
+        ].map(mkPartnerBtn).join('');
       } else {
         navEl.innerHTML = [['splash', 'Splash Screen (2s)'], ['login', 'Login (Customer / Salon)']].map(mkBtn).join('');
       }
@@ -1000,10 +1008,22 @@
         bar.className = 'h-16 border-t border-[#e5e7eb] bg-white grid grid-cols-4 items-center shrink-0 px-1';
         bar.innerHTML = [['tab_home', svg.home, 'Home'],['tab_at_home', svg.cut, 'At Home'],['tab_at_salon', svg.salon, 'Salons'],['tab_profile', svg.user, 'Profile']]
           .map(([id, ico, lbl]) => `<button onclick="go('${id}')" class="flex flex-col items-center justify-center gap-1 py-1 cursor-pointer ${state.screen===id?'text-[#0F172A] font-bold':'text-gray-500 font-medium'}">${ico}<span class="text-[11px] leading-none">${lbl}</span></button>`).join('');
-      } else if (pTabs.includes(state.screen)) {
+      } else if (pTabs.includes(state.screen) && state.salonDaysRemaining > 0) {
         bar.className = 'h-16 border-t border-[#e5e7eb] bg-white grid grid-cols-5 items-center shrink-0 px-1';
         bar.innerHTML = [['partner_dashboard', svg.dash, 'Dashboard'],['partner_bookings', svg.cal, 'Bookings'],['partner_tally', svg.tally, 'Tally'],['partner_store', svg.bag, 'Catalog'],['partner_profile_hub', svg.user, 'Profile']]
           .map(([id, ico, lbl]) => `<button onclick="go('${id}')" class="flex flex-col items-center justify-center gap-1 py-1 cursor-pointer ${state.screen===id?'text-[#0F172A] font-bold':'text-gray-500 font-medium'}">${ico}<span class="text-[10px] leading-none">${lbl}</span></button>`).join('');
+      } else if (state.loggedInRole === 'SALON_OWNER' && state.salonDaysRemaining <= 0) {
+        bar.className = 'h-16 border-t border-[#e5e7eb] bg-gray-50 grid grid-cols-5 items-center shrink-0 px-1';
+        bar.innerHTML = [
+          ['partner_dashboard', svg.dash, 'Dashboard', true],
+          ['partner_bookings', svg.cal, 'Bookings', true],
+          ['partner_tally', svg.tally, 'Tally', true],
+          ['partner_store', svg.bag, 'Catalog', true],
+          ['partner_billing', svg.gift, 'Renew', false]
+        ].map(([id, ico, lbl, disabled]) => disabled
+          ? `<button disabled class="flex flex-col items-center justify-center gap-1 py-1 text-gray-300 opacity-50 cursor-not-allowed">${ico}<span class="text-[10px] leading-none">${lbl}</span></button>`
+          : `<button onclick="go('${id}')" class="flex flex-col items-center justify-center gap-1 py-1 cursor-pointer text-red-600 font-extrabold">${ico}<span class="text-[10px] leading-none">${lbl}</span></button>`
+        ).join('');
       } else {
         bar.className = 'hidden';
       }
@@ -1686,16 +1706,11 @@
         const tallyToday = state.dailyTally.filter(e => e.date === '2026-12-30').reduce((s, e) => s + e.amount, 0);
         const bill = calcSalonBilling();
         body.innerHTML = stickyHeader('Salon Dashboard', null, `<button onclick="logoutUser()" class="px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold cursor-pointer">Logout</button>`) + `
+          <div onclick="go('partner_billing')" class="px-4 py-1.5 border-b cursor-pointer flex items-center justify-between gap-2 text-[11px] ${bill.showWarn ? 'bg-red-50 border-red-200 text-red-700 font-bold' : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] font-medium'}">
+            <span class="truncate">${bill.showWarn ? `⚠️ Plan expires in ${state.salonDaysRemaining}d (${bill.expiresAtFormatted})` : `Plan: ${bill.planLabel} • Expires ${bill.expiresAtFormatted} (${state.salonDaysRemaining}d)`}</span>
+            <span class="shrink-0 font-bold underline">${bill.showWarn ? 'Renew ›' : 'Billing ›'}</span>
+          </div>
           <div class="p-4 space-y-4">
-            ${salonPlanExpiryCardHtml(bill)}
-            ${bill.showWarn ? `
-              <div onclick="go('partner_billing')" class="p-3.5 rounded-2xl bg-red-50 border border-red-300 text-red-800 space-y-1.5 cursor-pointer">
-                <div class="font-extrabold text-xs flex items-center justify-between">
-                  <span>⚠️ Subscription ends in ${state.salonDaysRemaining} day${state.salonDaysRemaining===1?'':'s'} (${bill.expiresAtFormatted})!</span>
-                  <span class="px-2 py-0.5 rounded bg-red-600 text-white text-[10px]">Renew</span>
-                </div>
-                <div class="text-[11px] text-red-700">Renew Monthly (₹${bill.monthlyNet}) or Yearly 30% OFF (₹${bill.yearlyNet}) before access is blocked.</div>
-              </div>` : ''}
             <div class="p-4 rounded-2xl ${state.salonIsOpen ? 'bg-[#FEF3C7]' : 'bg-gray-100'} flex items-center justify-between">
               <div><div class="font-bold text-sm ${state.salonIsOpen ? 'text-[#0F172A]' : 'text-gray-600'}">${state.salonIsOpen ? 'Salon is OPEN' : 'Salon is CLOSED'}</div><div class="text-xs text-gray-500">09:00 AM – 09:00 PM</div></div>
               <input type="checkbox" ${state.salonIsOpen ? 'checked' : ''} onchange="state.salonIsOpen=this.checked; render()" class="accent-[#0F172A] w-5 h-5 cursor-pointer" />
@@ -1766,7 +1781,6 @@
               </div>
               <span class="text-gray-400 text-lg">›</span>
             </div>
-            ${salonPlanExpiryCardHtml(pBill)}
 
             <div class="grid grid-cols-3 gap-2 text-xs">
               <button onclick="go('partner_profile')" class="p-3 rounded-xl bg-gray-50 border border-gray-100 flex flex-col items-center gap-1.5 cursor-pointer"><span class="text-[#0F172A]">${svg.salon}</span><span class="font-semibold">Store Info</span></button>
@@ -2108,10 +2122,8 @@
         body.innerHTML = stickyHeader('Schedule & Slots', 'partner_dashboard') + `<div class="p-4 space-y-2.5">${state.slots.map((sl,i)=>`<div class="p-3 rounded-xl border border-gray-200 flex justify-between items-center text-xs"><span class="font-bold">${sl.time}</span><input type="checkbox" ${sl.on?'checked':''} onchange="state.slots[${i}].on=this.checked; persistAndBroadcast('slot_updated'); showToast('${sl.time} '+(this.checked?'Enabled':'Blocked')); render()" class="accent-[#0F172A] w-4 h-4 cursor-pointer" /></div>`).join('')}</div>`;
       } else if (state.screen === 'partner_store') {
         const isProd = state.partnerStoreTab === 'PRODUCTS';
-        const storeBill = calcSalonBilling();
         body.innerHTML = stickyHeader('Catalog', 'partner_dashboard', `<button onclick="${isProd ? 'state.showProductForm=!state.showProductForm; state.showServiceForm=false' : 'state.showServiceForm=!state.showServiceForm; state.showProductForm=false'}; render()" class="px-2.5 py-1.5 rounded-lg bg-[#0F172A] text-white text-xs font-bold cursor-pointer">+ ${isProd ? 'Add Product' : 'Add Service'}</button>`) + `
           <div class="p-4 space-y-3">
-            ${salonPlanExpiryCardHtml(storeBill)}
             <div class="grid grid-cols-2 border-b border-gray-200 text-xs font-semibold">
               <button onclick="state.partnerStoreTab='PRODUCTS'; state.showServiceForm=false; render()" class="py-2 cursor-pointer ${isProd ? 'text-[#0F172A] border-b-2 border-[#0F172A]' : 'text-gray-500'}">Store Products (${state.products.length})</button>
               <button onclick="state.partnerStoreTab='SERVICES'; state.showProductForm=false; render()" class="py-2 cursor-pointer ${!isProd ? 'text-[#0F172A] border-b-2 border-[#0F172A]' : 'text-gray-500'}">Services (${state.services.length})</button>

@@ -25,64 +25,114 @@ import com.barbar.app.viewmodel.formatPlanExpiryDate
 import com.barbar.app.viewmodel.formatPlanLabel
 
 @Composable
-private fun SalonPlanExpiryBanner(state: BarbarUiState) {
+private fun SalonPlanExpiryBanner(state: BarbarUiState, onOpenBilling: () -> Unit = {}) {
     val planLabel = formatPlanLabel(state.salonPlanType)
     val expiresOn = formatPlanExpiryDate(state.salonDaysRemaining)
-    val isExpired = state.salonDaysRemaining <= 0
     val isWarning = state.salonDaysRemaining in 1..5
-    val bgColor = when {
-        isExpired -> Color(0xFFFEE2E2)
-        isWarning -> Color(0xFFFEF3C7)
-        else -> BarbarSkyBlue
-    }
-    val primaryText = when {
-        isExpired -> Color(0xFF991B1B)
-        isWarning -> Color(0xFF92400E)
-        else -> Color.White
-    }
-    val secondaryText = when {
-        isExpired -> Color(0xFFB91C1C)
-        isWarning -> Color(0xFFB45309)
-        else -> Color(0xFFFDE68A)
-    }
+    val bgColor = if (isWarning) Color(0xFFFEF2F2) else Color(0xFFFFFBEB)
+    val borderColor = if (isWarning) Color(0xFFFECACA) else Color(0xFFFDE68A)
+    val textColor = if (isWarning) Color(0xFFB91C1C) else Color(0xFFB45309)
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = bgColor),
-        shape = RoundedCornerShape(14.dp),
+    Surface(
+        onClick = onOpenBilling,
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (isWarning) {
+                    "⚠️ Plan expires in ${state.salonDaysRemaining}d ($expiresOn)"
+                } else {
+                    "$planLabel • Expires $expiresOn (${state.salonDaysRemaining}d)"
+                },
+                fontSize = 11.sp,
+                fontWeight = if (isWarning) FontWeight.Bold else FontWeight.Medium,
+                color = textColor,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = if (isWarning) "Renew ›" else "Billing ›",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor
+            )
+        }
+    }
+}
+
+@Composable
+fun SalonRenewalScreen(
+    state: BarbarUiState,
+    viewModel: BarbarViewModel,
+    onRenewed: () -> Unit,
+    onLogout: () -> Unit
+) {
+    var cycle by remember { mutableStateOf("MONTHLY") }
+    val monthlyFee = viewModel.computeSalonMonthlyFee(2, 0)
+    val yearlyFee = viewModel.computeSalonYearlyFee(0)
+    val isExpired = state.salonDaysRemaining <= 0
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(BarbarSurface).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(if (isExpired) "Subscription Expired" else "Partner Renewal", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (isExpired) BarbarDanger else BarbarSkyBlue)
+            TextButton(onClick = { viewModel.logout(onLogout) }) { Text("Logout", color = BarbarDanger) }
+        }
+        if (isExpired) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF2F2)), border = BorderStroke(1.dp, Color(0xFFFECACA))) {
                 Text(
-                    text = if (isExpired) "SUBSCRIPTION EXPIRED" else "CURRENT PLAN • $planLabel",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = secondaryText
+                    "🔒 All salon tabs & features are disabled until you complete Monthly or Yearly renewal payment.",
+                    color = Color(0xFF991B1B),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(12.dp)
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (isExpired) "Plan expired — Renew to unlock" else "Expires on $expiresOn",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = primaryText
-                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                onClick = { cycle = "MONTHLY" },
+                color = if (cycle == "MONTHLY") Color(0xFFFFFBEB) else Color.White,
+                border = BorderStroke(2.dp, if (cycle == "MONTHLY") BarbarSkyBlue else BarbarBorder),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("MONTHLY (30d)", fontSize = 11.sp, color = BarbarTextMuted, fontWeight = FontWeight.Bold)
+                    Text("₹$monthlyFee/mo", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = BarbarSkyBlue)
+                }
             }
             Surface(
-                color = if (isExpired) Color(0xFFDC2626) else if (isWarning) Color(0xFFD97706) else Color(0xFFF59E0B),
-                shape = RoundedCornerShape(8.dp)
+                onClick = { cycle = "YEARLY" },
+                color = if (cycle == "YEARLY") Color(0xFFFFFBEB) else Color.White,
+                border = BorderStroke(2.dp, if (cycle == "YEARLY") BarbarSkyBlue else BarbarBorder),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Text(
-                    text = if (isExpired) "0d left" else "${state.salonDaysRemaining}d left",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
+                Column(Modifier.padding(14.dp)) {
+                    Text("YEARLY • 30% OFF", fontSize = 11.sp, color = BarbarSuccess, fontWeight = FontWeight.Bold)
+                    Text("₹$yearlyFee/yr", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = BarbarSkyBlue)
+                }
             }
+        }
+        Button(
+            onClick = {
+                viewModel.renewSalonSubscription(cycle)
+                onRenewed()
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+            Text("Pay ₹${if (cycle == "YEARLY") yearlyFee else monthlyFee} & Unlock Salon", fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -95,6 +145,7 @@ fun SalonDashboardScreen(
     onOpenSchedule: () -> Unit,
     onOpenStore: () -> Unit,
     onOpenTally: () -> Unit,
+    onOpenBilling: () -> Unit = {},
     onLogout: () -> Unit
 ) {
     val pending = state.partnerBookings.count { it.bookingStatus == "ASSIGNED" }
@@ -123,7 +174,7 @@ fun SalonDashboardScreen(
         }
 
         item {
-            SalonPlanExpiryBanner(state)
+            SalonPlanExpiryBanner(state, onOpenBilling = onOpenBilling)
         }
 
         item {
@@ -598,10 +649,6 @@ fun SalonStoreScreen(state: BarbarUiState, viewModel: BarbarViewModel) {
             ) {
                 Text(if (tab == "PRODUCTS") "+ Add Product" else "+ Add Service", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
-        }
-
-        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            SalonPlanExpiryBanner(state)
         }
 
         TabRow(selectedTabIndex = if (tab == "PRODUCTS") 0 else 1, containerColor = BarbarSurface, contentColor = BarbarSkyBlue) {
