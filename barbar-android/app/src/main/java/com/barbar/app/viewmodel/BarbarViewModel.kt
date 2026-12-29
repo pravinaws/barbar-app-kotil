@@ -1,5 +1,7 @@
 package com.barbar.app.viewmodel
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.barbar.app.data.model.*
@@ -142,6 +144,52 @@ class BarbarViewModel : ViewModel() {
     private val _uiState = MutableStateFlow(BarbarUiState())
     val uiState: StateFlow<BarbarUiState> = _uiState.asStateFlow()
 
+    private var sessionPrefs: SharedPreferences? = null
+
+    fun initSession(context: Context) {
+        if (sessionPrefs != null) return
+        val prefs = context.applicationContext.getSharedPreferences("barbar_auth_session", Context.MODE_PRIVATE)
+        sessionPrefs = prefs
+        val savedLoggedIn = prefs.getBoolean("is_logged_in", false)
+        if (savedLoggedIn) {
+            val savedRole = prefs.getString("user_role", "CUSTOMER") ?: "CUSTOMER"
+            val savedGuest = prefs.getBoolean("is_guest", false)
+            val savedMobile = prefs.getString("user_mobile", "") ?: ""
+            val savedName = prefs.getString("user_name", "") ?: ""
+            val savedToken = prefs.getString("auth_token", null)
+            ApiClient.authToken = savedToken
+            _uiState.update {
+                it.copy(
+                    isLoggedIn = true,
+                    isGuest = savedGuest,
+                    userRole = savedRole,
+                    user = it.user.copy(
+                        mobile = savedMobile.ifBlank { it.user.mobile },
+                        name = savedName.ifBlank { it.user.name },
+                        role = savedRole
+                    )
+                )
+            }
+            syncFromServer()
+        }
+    }
+
+    private fun persistSession(isLoggedIn: Boolean, isGuest: Boolean, role: String, mobile: String, name: String, token: String?) {
+        val prefs = sessionPrefs ?: return
+        if (!isLoggedIn) {
+            prefs.edit().clear().apply()
+        } else {
+            prefs.edit()
+                .putBoolean("is_logged_in", true)
+                .putBoolean("is_guest", isGuest)
+                .putString("user_role", role)
+                .putString("user_mobile", mobile)
+                .putString("user_name", name)
+                .putString("auth_token", token)
+                .apply()
+        }
+    }
+
     private val _notificationEvents = MutableSharedFlow<LocalNotificationEvent>(extraBufferCapacity = 16)
     val notificationEvents: SharedFlow<LocalNotificationEvent> = _notificationEvents.asSharedFlow()
 
@@ -192,6 +240,7 @@ class BarbarViewModel : ViewModel() {
 
             if (response?.success == true && response.user != null) {
                 ApiClient.authToken = response.token
+                persistSession(true, false, role, response.user.mobile, response.user.name, response.token)
                 _uiState.update {
                     it.copy(
                         isLoggedIn = true,
@@ -204,6 +253,8 @@ class BarbarViewModel : ViewModel() {
                 syncFromServer()
                 onSuccess(role)
             } else if (otp == "123456") {
+                val resolvedName = if (role == "SALON_OWNER") "Barbar Studio — Connaught Place" else _uiState.value.user.name
+                persistSession(true, false, role, mobile, resolvedName, ApiClient.authToken)
                 _uiState.update {
                     it.copy(
                         isLoggedIn = true,
@@ -339,6 +390,7 @@ class BarbarViewModel : ViewModel() {
 
     fun logout(onDone: () -> Unit) {
         ApiClient.authToken = null
+        persistSession(false, false, "CUSTOMER", "", "", null)
         _uiState.update { it.copy(isLoggedIn = false, isGuest = false, userRole = "CUSTOMER") }
         onDone()
     }
@@ -422,6 +474,7 @@ class BarbarViewModel : ViewModel() {
             runCatching { ApiClient.service.guestLogin() }.onSuccess {
                 ApiClient.authToken = it.token
             }
+            persistSession(true, true, "CUSTOMER", "", "Guest", ApiClient.authToken)
             _uiState.update { it.copy(isLoggedIn = true, isGuest = true) }
             onSuccess()
         }
@@ -678,6 +731,7 @@ class BarbarViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching { ApiClient.service.deleteAccount() }
             ApiClient.authToken = null
+            persistSession(false, false, "CUSTOMER", "", "", null)
             _uiState.value = BarbarUiState(snackbarMessage = "Your account has been permanently deleted")
             onDeleted()
         }
@@ -792,7 +846,7 @@ class BarbarViewModel : ViewModel() {
             runCatching {
                 ApiClient.service.updatePartnerBookingStatus(
                     bookingId,
-                    PartnerBookingStatusRequest(nextStatus, enteredOtp.trim())
+                    mapOf("status" to nextStatus, "otp" to enteredOtp.trim(), "stage" to stage)
                 )
             }
         }
@@ -916,6 +970,7 @@ class BarbarViewModel : ViewModel() {
     fun deleteSalonProfile(onDeleted: () -> Unit) {
         viewModelScope.launch { runCatching { ApiClient.service.deleteSalonProfile() } }
         ApiClient.authToken = null
+        persistSession(false, false, "CUSTOMER", "", "", null)
         _uiState.update {
             it.copy(
                 isLoggedIn = false,

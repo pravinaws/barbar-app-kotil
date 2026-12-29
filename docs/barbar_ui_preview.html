@@ -233,10 +233,39 @@
       ]
     };
 
-    // --- REALTIME PERSISTENCE + CROSS-TAB SYNC ---
+    // --- REALTIME PERSISTENCE + CROSS-TAB SYNC + AUTH SESSION ---
     const SYNC_KEY = 'barbar_realtime_shared_v1';
+    const SESSION_KEY = 'barbar_auth_session_v1';
     const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('barbar_realtime') : null;
     const sharedFields = ['bookings', 'notifications', 'tickets', 'slots', 'products', 'services', 'salons', 'membershipPlans', 'dailyTally', 'salonIsOpen', 'activeMembership', 'walletPoints', 'salonPayoutWallet', 'locationTitle', 'addressLine', 'city', 'isServiceable'];
+
+    function saveSession() {
+      try {
+        if (state.loggedInRole) {
+          localStorage.setItem(SESSION_KEY, JSON.stringify({
+            loggedInRole: state.loggedInRole,
+            mobile: state.mobile,
+            userName: state.userName
+          }));
+        } else {
+          localStorage.removeItem(SESSION_KEY);
+        }
+      } catch {}
+    }
+
+    function hydrateSession() {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (!raw) return;
+        const sess = JSON.parse(raw);
+        if (sess.loggedInRole === 'CUSTOMER' || sess.loggedInRole === 'SALON_OWNER') {
+          state.loggedInRole = sess.loggedInRole;
+          state.loginRole = sess.loggedInRole;
+          if (sess.mobile) state.mobile = sess.mobile;
+          if (sess.userName) state.userName = sess.userName;
+        }
+      } catch {}
+    }
 
     function persistAndBroadcast(reason = 'sync') {
       try {
@@ -266,6 +295,7 @@
       };
     }
     hydrateSharedState();
+    hydrateSession();
 
     function salonsForCurrentCity() {
       const exact = state.salons.filter(s => s.city && s.city.toLowerCase() === state.city.toLowerCase());
@@ -343,17 +373,23 @@
 
     function loginAs(role) {
       state.loggedInRole = role;
+      saveSession();
       showToast(role === 'SALON_OWNER' ? 'Logged in as Salon Partner' : 'Welcome to Barbar!');
       go(role === 'SALON_OWNER' ? 'partner_dashboard' : 'tab_home');
     }
 
     function logoutUser() {
       state.loggedInRole = null;
+      saveSession();
       showToast('Logged out successfully.');
       go('login');
     }
 
     function go(s) {
+      if (s === 'login' && state.loggedInRole) {
+        go(state.loggedInRole === 'SALON_OWNER' ? 'partner_dashboard' : 'tab_home');
+        return;
+      }
       if (s.startsWith('partner_') && state.loggedInRole !== 'SALON_OWNER') {
         showToast('Logout first to login as Salon Partner.');
         return;
@@ -373,7 +409,13 @@
       state.screen = s;
       render();
       if (s === 'splash') {
-        window._splashTimer = setTimeout(() => { if (state.screen === 'splash') go('login'); }, 2000);
+        window._splashTimer = setTimeout(() => {
+          if (state.screen === 'splash') {
+            if (state.loggedInRole === 'SALON_OWNER') go('partner_dashboard');
+            else if (state.loggedInRole === 'CUSTOMER') go('tab_home');
+            else go('login');
+          }
+        }, 2000);
       }
     }
 

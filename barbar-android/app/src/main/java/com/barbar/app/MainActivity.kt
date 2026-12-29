@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             BarbarTheme {
                 val vm: BarbarViewModel = viewModel()
+                vm.initSession(this@MainActivity)
 
                 // Collect real-time notification events and fire native Android system notifications
                 LaunchedEffect(vm) {
