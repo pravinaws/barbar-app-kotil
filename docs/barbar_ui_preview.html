@@ -2039,12 +2039,12 @@
 
                 <!-- Card Body -->
                 <div class="p-3.5 space-y-3">
-                  <!-- Customer & Services -->
+                  <!-- Customer Header -->
                   <div class="flex items-center gap-2.5">
                     <div class="w-10 h-10 rounded-xl bg-[#0F172A] text-[#FCD34D] font-extrabold text-xs flex items-center justify-center shrink-0">${initials}</div>
                     <div class="min-w-0 flex-1">
                       <div class="font-bold text-sm text-[#111111] truncate">${b.customer}</div>
-                      <div class="text-xs text-gray-500 truncate mt-0.5">${b.items}</div>
+                      <div class="text-[11px] text-gray-500 mt-0.5">${b.date} • ${b.slot}</div>
                     </div>
                   </div>
 
@@ -2079,9 +2079,21 @@
                       <span class="font-mono">${b.otp}</span>
                     </div>` : ''}
 
+                  <!-- Booked Services List (clean chips, never truncated) -->
+                  <div class="space-y-1.5">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Booked Services</div>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${String(b.items || '').split(/,\s*|\s*\+\s*/).filter(Boolean).map(svc => `
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[11px] font-semibold text-[#0F172A]">
+                          <span class="w-1.5 h-1.5 rounded-full bg-[#D97706]"></span>
+                          <span>${svc.trim()}</span>
+                        </span>`).join('')}
+                    </div>
+                  </div>
+
                   ${b.selfiePhotos && b.selfiePhotos.length ? `
                     <div class="space-y-1.5">
-                      <div class="text-[11px] font-bold text-[#0F172A]">Customer Uploaded Haircut Photos (${b.selfiePhotos.length})</div>
+                      <div class="text-[11px] font-bold text-[#0F172A]">Customer Haircut Photos (${b.selfiePhotos.length})</div>
                       <div class="flex gap-1.5 overflow-x-auto pb-1">
                         ${b.selfiePhotos.map(u => `<img src="${u}" class="w-14 h-14 rounded-xl object-cover border border-[#FCD34D] shrink-0" />`).join('')}
                       </div>
@@ -2097,9 +2109,6 @@
                     <div class="w-full py-2 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5">
                       <span>✓</span>
                       <span>Selfie Verified • ₹${b.subtotal || b.total} Settled to Salon Wallet</span>
-                    </div>` : (b.status === 'CONFIRMED' || b.status === 'IN_PROGRESS') ? `
-                    <div class="px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-600 text-[11px] text-center">
-                      Customer uploads haircut selfie photos from <strong>My Bookings</strong> to unlock discount &amp; feature in Salon Photos.
                     </div>` : ''}
                 </div>
               </div>`;

@@ -405,13 +405,6 @@ fun SalonBookingsScreen(state: BarbarUiState, viewModel: BarbarViewModel) {
 
                         // Body
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                b.items.joinToString(" + ") { "${it.serviceName}${if (it.quantity > 1) " x${it.quantity}" else ""}" },
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = BarbarBlack
-                            )
-
                             // Slot / Amount / OTP Grid
                             Row(
                                 modifier = Modifier
@@ -491,6 +484,27 @@ fun SalonBookingsScreen(state: BarbarUiState, viewModel: BarbarViewModel) {
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                     )
+                                }
+                            }
+
+                            // Booked Services List (clean per-item rows after OTP)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("BOOKED SERVICES", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = BarbarTextMuted)
+                                b.items.forEach { svc ->
+                                    Surface(
+                                        color = Color(0xFFFFFBEB),
+                                        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("${svc.serviceName} ×${svc.quantity}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = BarbarSkyBlue)
+                                            Text("₹${(svc.unitPrice * svc.quantity).toInt()}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
+                                        }
+                                    }
                                 }
                             }
 
