@@ -1481,9 +1481,42 @@
               <div class="p-3 rounded-xl bg-[#FEF3C7]"><div class="text-xs text-[#B45309]">Payout Wallet</div><div class="text-lg font-extrabold text-[#0F172A]">₹${state.salonPayoutWallet || 0}</div></div>
               <div class="p-3 rounded-xl bg-green-50"><div class="text-xs text-green-700">Today Tally</div><div class="text-lg font-extrabold text-green-700">₹${tallyToday}</div></div>
             </div>
-            <button onclick="go('partner_profile')" class="w-full py-3 rounded-xl border border-[#0F172A] text-[#0F172A] text-xs font-bold cursor-pointer">🏪 Edit Salon Store Profile &amp; Owner Details</button>
-            <button onclick="go('partner_tally')" class="w-full py-3 rounded-xl bg-green-600 text-white text-xs font-bold cursor-pointer">📒 Daily Customer Tally (+ Amount)</button>
-            <button onclick="go('partner_bookings')" class="w-full py-3 rounded-xl bg-[#0F172A] text-white text-xs font-bold cursor-pointer">Confirm Bookings &amp; Verify OTP</button>
+            <div class="space-y-2.5 pt-1">
+              <div class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Quick Actions</div>
+
+              <button onclick="go('partner_bookings')" class="w-full p-3.5 rounded-2xl sky-btn-pattern text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition cursor-pointer flex items-center justify-between gap-3 text-left">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-10 h-10 rounded-xl bg-white/15 border border-white/20 text-[#FCD34D] flex items-center justify-center shrink-0">${svg.cal}</span>
+                  <div class="min-w-0">
+                    <div class="font-bold text-sm leading-tight truncate">Confirm Bookings &amp; Verify OTP</div>
+                    <div class="text-[11px] text-amber-100/90 mt-0.5 truncate">${state.bookings.filter(b => b.status === 'PENDING').length} pending • Accept &amp; upload selfie</div>
+                  </div>
+                </div>
+                <span class="text-amber-200 text-lg font-bold shrink-0">›</span>
+              </button>
+
+              <button onclick="go('partner_tally')" class="w-full p-3.5 rounded-2xl bg-[#FFFBEB] border border-[#FCD34D] hover:bg-[#FEF3C7] active:scale-[0.99] transition cursor-pointer flex items-center justify-between gap-3 text-left shadow-sm">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-10 h-10 rounded-xl bg-[#0F172A] text-[#FCD34D] flex items-center justify-center shrink-0">${svg.tally}</span>
+                  <div class="min-w-0">
+                    <div class="font-bold text-sm text-[#0F172A] leading-tight truncate">Daily Customer Tally (+ Amount)</div>
+                    <div class="text-[11px] text-[#B45309] font-medium mt-0.5 truncate">Today ₹${tallyToday} • Quick walk-in collection</div>
+                  </div>
+                </div>
+                <span class="text-[#B45309] text-lg font-bold shrink-0">›</span>
+              </button>
+
+              <button onclick="go('partner_profile')" class="w-full p-3.5 rounded-2xl bg-white border border-gray-200 hover:border-[#0F172A] active:scale-[0.99] transition cursor-pointer flex items-center justify-between gap-3 text-left shadow-sm">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-10 h-10 rounded-xl bg-[#FEF3C7] text-[#0F172A] flex items-center justify-center shrink-0">${svg.salon}</span>
+                  <div class="min-w-0">
+                    <div class="font-bold text-sm text-[#111111] leading-tight truncate">Edit Salon Store Profile &amp; Owner</div>
+                    <div class="text-[11px] text-gray-500 mt-0.5 truncate">Logo, owner details, address &amp; home visit</div>
+                  </div>
+                </div>
+                <span class="text-gray-400 text-lg font-bold shrink-0">›</span>
+              </button>
+            </div>
           </div>`;
       } else if (state.screen === 'partner_profile_hub') {
         const s = state.salons[0];

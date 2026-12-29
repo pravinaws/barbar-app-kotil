@@ -159,40 +159,99 @@ fun SalonDashboardScreen(
         }
 
         item {
-            Text("Quick Management", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("Quick Actions", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = BarbarTextMuted)
             Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onOpenBookings,
-                    colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Confirm Bookings", fontSize = 12.sp) }
-                Button(
-                    onClick = onOpenSchedule,
-                    colors = ButtonDefaults.buttonColors(containerColor = BarbarBlack),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Manage Slots", fontSize = 12.sp) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DashboardActionButton(
+                    title = "Confirm Bookings & Verify OTP",
+                    subtitle = "$pending pending • Accept & upload haircut selfie",
+                    icon = Icons.Default.EventAvailable,
+                    containerColor = BarbarSkyBlue,
+                    borderColor = BarbarSkyBlue,
+                    iconBg = Color(0x26FFFFFF),
+                    iconTint = Color(0xFFFCD34D),
+                    titleColor = Color.White,
+                    subtitleColor = Color(0xFFFDE68A),
+                    onClick = onOpenBookings
+                )
+                DashboardActionButton(
+                    title = "Daily Customer Tally (+ Amount)",
+                    subtitle = "Quick walk-in entry, daily & monthly totals",
+                    icon = Icons.Default.ReceiptLong,
+                    containerColor = Color(0xFFFFFBEB),
+                    borderColor = Color(0xFFFCD34D),
+                    iconBg = BarbarSkyBlue,
+                    iconTint = Color(0xFFFCD34D),
+                    titleColor = BarbarSkyBlue,
+                    subtitleColor = Color(0xFFB45309),
+                    onClick = onOpenTally
+                )
+                DashboardActionButton(
+                    title = "Manage Store Products & Salon Services",
+                    subtitle = "Edit store profile, catalog & home visit charges",
+                    icon = Icons.Default.Storefront,
+                    containerColor = Color.White,
+                    borderColor = BarbarBorder,
+                    iconBg = BarbarSkyBlueSoft,
+                    iconTint = BarbarSkyBlue,
+                    titleColor = BarbarBlack,
+                    subtitleColor = BarbarTextMuted,
+                    onClick = onOpenStore
+                )
+                DashboardActionButton(
+                    title = "Manage Schedule & Time Slots",
+                    subtitle = "Hours: ${state.salonOpeningTime} – ${state.salonClosingTime}",
+                    icon = Icons.Default.Schedule,
+                    containerColor = Color.White,
+                    borderColor = BarbarBorder,
+                    iconBg = BarbarSurfaceAlt,
+                    iconTint = BarbarSkyBlue,
+                    titleColor = BarbarBlack,
+                    subtitleColor = BarbarTextMuted,
+                    onClick = onOpenSchedule
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onOpenStore,
-                border = BorderStroke(1.dp, BarbarSkyBlue),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+        }
+    }
+}
+
+@Composable
+private fun DashboardActionButton(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    containerColor: Color,
+    borderColor: Color,
+    iconBg: Color,
+    iconTint: Color,
+    titleColor: Color,
+    subtitleColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = containerColor,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp).background(iconBg, RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
             ) {
-                Text("Manage Store Products & Salon Services", color = BarbarSkyBlue, fontWeight = FontWeight.Bold)
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
             }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = onOpenTally,
-                colors = ButtonDefaults.buttonColors(containerColor = BarbarSuccess),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Daily Customer Tally & Collections (+ Amount)", fontWeight = FontWeight.Bold)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = titleColor)
+                Text(subtitle, fontSize = 11.sp, color = subtitleColor)
             }
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = subtitleColor)
         }
     }
 }
