@@ -17,6 +17,8 @@ android {
 
         // 10.0.2.2 maps to host localhost from Android Emulator; change to your LAN IP for physical devices
         buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:4010/api/v1/\"")
+        // Razorpay Sandbox Public Key (Safe in client app — secret stays on Node.js backend only)
+        buildConfigField("String", "RAZORPAY_KEY_ID", "\"rzp_test_Sp0LlL0luv7p8B\"")
     }
 
     // Two independent APKs from one codebase: Customer App (B2C+C2B) & Salon Partner App (B2C+C2B)
@@ -78,6 +80,7 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.osmdroid.android)
+    implementation("com.razorpay:checkout:1.6.40")
 
     debugImplementation(libs.androidx.ui.tooling)
 }

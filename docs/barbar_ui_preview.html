@@ -1570,7 +1570,7 @@
               ${state.razorpayMethod === 'UPI_AUTOPAY'
                 ? `<input id="rzpUpi" value="${state.razorpayUpiId}" placeholder="Enter UPI ID (e.g. salon@okaxis)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2" />`
                 : `<input id="rzpCard" value="${state.razorpayCardLabel}" placeholder="Credit Card (e.g. VISA •••• 4242)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2" />`}
-              <div class="text-[11px] text-gray-500 font-mono">Mandate ID: ${state.razorpaySubId}</div>
+              <div class="text-[11px] text-gray-500 font-mono">Key: rzp_test_Sp0LlL0luv7p8B • Mandate: ${state.razorpaySubId}</div>
               <div class="grid grid-cols-2 gap-2">
                 <button onclick="saveRazorpayMandate()" class="py-2.5 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-bold cursor-pointer">Save Mandate</button>
                 <button onclick="runRazorpayAutoDebit()" class="py-2.5 rounded-xl bg-[#0F172A] text-white font-bold cursor-pointer">Pay ₹${b.selectedPayable} &amp; Renew</button>

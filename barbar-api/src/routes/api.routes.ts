@@ -3,6 +3,7 @@ import { isMysqlActive } from '../config/db';
 import { store } from '../data/store';
 import { AuthenticatedRequest, optionalAuth, requireAuth, signToken } from '../middleware/auth.middleware';
 import { sendWhatsappOtpViaMeta } from '../services/whatsapp.service';
+import { createRazorpayOrder, verifyRazorpayPaymentSignature } from '../services/razorpay.service';
 
 export const apiRouter = Router();
 
@@ -698,6 +699,47 @@ apiRouter.post('/partner/billing/simulate-days', (req, res) => {
   const billing = store.setSalonSubscriptionDaysForTest(days);
   broadcastEvent('subscription_days_updated', billing);
   res.json({ success: true, billing });
+});
+
+// --- RAZORPAY SANDBOX / LIVE CHECKOUT ORDERS & SIGNATURE VERIFICATION ---
+apiRouter.post('/payments/razorpay/order', async (req, res) => {
+  const { amountInr, purpose = 'SALON_MEMBERSHIP', planCycle = 'MONTHLY' } = req.body as {
+    amountInr?: number;
+    purpose?: string;
+    planCycle?: 'MONTHLY' | 'YEARLY';
+  };
+  const amt = Number(amountInr);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    res.status(400).json({ success: false, message: 'Valid positive amountInr is required' });
+    return;
+  }
+  const receipt = `brb_${purpose.toLowerCase()}_${Date.now()}`.slice(0, 40);
+  const order = await createRazorpayOrder(amt, receipt, { purpose, planCycle });
+  if (!order.success) {
+    res.status(502).json({ success: false, message: order.error || 'Failed to create Razorpay order' });
+    return;
+  }
+  res.status(201).json(order);
+});
+
+apiRouter.post('/payments/razorpay/verify', (req, res) => {
+  const { orderId, paymentId, signature, planCycle = 'MONTHLY' } = req.body as {
+    orderId?: string;
+    paymentId?: string;
+    signature?: string;
+    planCycle?: 'MONTHLY' | 'YEARLY';
+  };
+  if (!orderId || !paymentId || !signature) {
+    res.status(400).json({ success: false, message: 'orderId, paymentId, and signature are required' });
+    return;
+  }
+  const valid = verifyRazorpayPaymentSignature(orderId, paymentId, signature);
+  if (!valid) {
+    res.status(400).json({ success: false, message: 'Invalid Razorpay payment signature' });
+    return;
+  }
+  const settled = store.chargeRazorpayAutoPay(undefined, planCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY');
+  res.json({ success: true, verified: true, orderId, paymentId, ...settled });
 });
 
 apiRouter.post('/salons/:id/reviews', (req, res) => {
