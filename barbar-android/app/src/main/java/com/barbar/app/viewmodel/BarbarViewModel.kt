@@ -98,7 +98,7 @@ data class BarbarUiState(
     val selectedAddressLine: String = "Raunak City-2, Block-D4, Kalyan West, 421301",
     val selectedCity: String = "Kalyan",
     val isServiceable: Boolean = false,
-    val liveCities: List<String> = listOf("Delhi", "Noida", "Gurugram", "Faridabad", "Ghaziabad"),
+    val liveCities: List<String> = defaultSalons.map { it.city }.distinct(),
     val savedAddresses: List<UserAddressDto> = listOf(
         UserAddressDto(1, "HOME", "Khadakpada", "Raunak City-2, Block-D4, Kalyan West, 421301", "Kalyan", "421301", 19.2403, 73.1305, true),
         UserAddressDto(2, "WORK", "Connaught Place", "Block B, Inner Circle, Connaught Place, New Delhi", "Delhi", "110001", 28.6315, 77.2167, false),
@@ -486,7 +486,8 @@ class BarbarViewModel : ViewModel() {
                 ApiClient.service.checkZone(ZoneCheckRequest(city = address.city, lat = address.lat, lng = address.lng))
             }.getOrNull()
 
-            val liveCities = zoneResp?.liveCities ?: _uiState.value.liveCities
+            val registeredCities = _uiState.value.salons.map { it.city.trim() }.filter { it.isNotEmpty() }.distinct()
+            val liveCities = zoneResp?.liveCities?.takeIf { it.isNotEmpty() } ?: registeredCities
             val serviceable = zoneResp?.isServiceable ?: liveCities.any {
                 address.city.contains(it, ignoreCase = true)
             }
@@ -911,18 +912,22 @@ class BarbarViewModel : ViewModel() {
 
     fun updateSalonStoreProfile(name: String, ownerName: String, ownerMobile: String, address: String, city: String, offersHomeVisit: Boolean) {
         _uiState.update { state ->
+            val updatedSalons = state.salons.mapIndexed { idx, s ->
+                if (idx == 0) s.copy(
+                    name = name,
+                    ownerName = ownerName,
+                    ownerMobile = ownerMobile,
+                    address = address,
+                    city = city,
+                    offersHomeVisit = offersHomeVisit
+                ) else s
+            }
+            val updatedCities = updatedSalons.map { it.city.trim() }.filter { it.isNotEmpty() }.distinct()
             state.copy(
-                salons = state.salons.mapIndexed { idx, s ->
-                    if (idx == 0) s.copy(
-                        name = name,
-                        ownerName = ownerName,
-                        ownerMobile = ownerMobile,
-                        address = address,
-                        city = city,
-                        offersHomeVisit = offersHomeVisit
-                    ) else s
-                },
-                snackbarMessage = "Salon store profile updated & synced to customer listing!"
+                salons = updatedSalons,
+                liveCities = updatedCities,
+                isServiceable = updatedCities.any { it.equals(state.selectedCity, ignoreCase = true) },
+                snackbarMessage = "Salon store profile updated & live cities synced!"
             )
         }
         viewModelScope.launch {

@@ -297,6 +297,16 @@
     hydrateSharedState();
     hydrateSession();
 
+    function registeredLiveCities() {
+      return [...new Set(state.salons.map(s => (s.city || '').trim()).filter(Boolean))];
+    }
+
+    function isCityLive(cityName) {
+      const target = (cityName || '').trim().toLowerCase();
+      if (!target) return false;
+      return registeredLiveCities().some(c => c.toLowerCase() === target);
+    }
+
     function salonsForCurrentCity() {
       const exact = state.salons.filter(s => s.city && s.city.toLowerCase() === state.city.toLowerCase());
       return exact.length ? exact : state.salons;
@@ -634,11 +644,12 @@
     }
     function confirmPinnedLocation() {
       const p = state.pinPlace;
-      state.locationTitle = p.title; state.addressLine = p.addr; state.city = p.city; state.isServiceable = p.live;
+      const liveNow = isCityLive(p.city);
+      state.locationTitle = p.title; state.addressLine = p.addr; state.city = p.city; state.isServiceable = liveNow;
       const nearby = salonsForCurrentCity();
       if (nearby.length) state.selectedSalon = nearby[0].name;
       persistAndBroadcast('location_updated');
-      showToast(p.live ? `Location synced: ${p.title}, ${p.city} (${nearby.length} salons live)` : `${p.title}, ${p.city} (Arriving Soon)`);
+      showToast(liveNow ? `Location synced: ${p.title}, ${p.city} (${nearby.length} salons live)` : `${p.title}, ${p.city} (Arriving Soon)`);
       go('tab_home');
     }
 
@@ -1148,14 +1159,17 @@
             </button>
             ${cartBtnHtml()}
           </div>`;
-        if (!state.isServiceable) {
+        const liveCityList = registeredLiveCities();
+        const currentCityIsLive = isCityLive(state.city);
+        state.isServiceable = currentCityIsLive;
+        if (!currentCityIsLive) {
           body.innerHTML = header + `
             <div class="p-6 text-center flex flex-col items-center justify-center pt-10">
               <div class="text-3xl font-extrabold text-[#0F172A]">Barbar</div>
               <div class="text-base font-bold text-[#0F172A] tracking-wider mt-1">ARRIVING SOON</div>
               <div class="w-28 h-28 rounded-full bg-[#FEF3C7] flex items-center justify-center text-5xl my-5">💈</div>
               <div class="text-lg font-bold">We are currently <span class="text-[#0F172A]">live in</span></div>
-              <div class="text-xs text-gray-500 mt-2">Delhi | Noida | Gurugram | Faridabad | Ghaziabad</div>
+              <div class="text-xs text-gray-500 mt-2">${liveCityList.length ? liveCityList.join(' | ') : 'No salons registered yet'}</div>
               <button onclick="go('location')" class="mt-6 px-4 py-2.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold cursor-pointer">Select Live City on Map</button>
             </div>`;
         } else {
@@ -1686,7 +1700,7 @@
               <div class="flex items-center gap-3"><button onclick="go('tab_home')" class="text-lg font-bold cursor-pointer">←</button><span class="font-bold text-sm">Select a location</span></div>
               <input id="locSearchInput" value="${state.locQuery}" oninput="state.locQuery=this.value; render(); const el=document.getElementById('locSearchInput'); el.focus(); el.setSelectionRange(this.value.length,this.value.length);"
                 placeholder="Search area or city (Delhi, Noida, Kalyan...)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#0F172A]" />
-              ${matches.length ? `<div class="rounded-xl border border-gray-200 divide-y divide-gray-100 max-h-36 overflow-y-auto">${matches.map(({p,idx}) => `<button onclick="pickPlaceResult(${idx})" class="w-full p-2 text-left hover:bg-[#FFFBEB] cursor-pointer flex justify-between text-xs"><span class="font-bold truncate">📍 ${p.title}, ${p.city}</span><span class="${p.live?'text-[#0F172A]':'text-gray-400'} font-bold">${p.live?'LIVE':'Soon'}</span></button>`).join('')}</div>` : ''}
+              ${matches.length ? `<div class="rounded-xl border border-gray-200 divide-y divide-gray-100 max-h-36 overflow-y-auto">${matches.map(({p,idx}) => { const isLive = isCityLive(p.city); return `<button onclick="pickPlaceResult(${idx})" class="w-full p-2 text-left hover:bg-[#FFFBEB] cursor-pointer flex justify-between text-xs"><span class="font-bold truncate">📍 ${p.title}, ${p.city}</span><span class="${isLive?'text-[#0F172A]':'text-gray-400'} font-bold">${isLive?'LIVE':'Soon'}</span></button>`; }).join('')}</div>` : ''}
             </div>
             <div onclick="moveMapPin(event)" class="relative flex-1 bg-[#EBF5FB] overflow-hidden cursor-crosshair select-none" style="background-image: linear-gradient(to right, rgba(2,132,199,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(2,132,199,0.12) 1px, transparent 1px); background-size: 28px 28px;">
               <div class="absolute top-2 left-2 px-2 py-1 rounded bg-white/90 text-xs font-semibold text-gray-600 pointer-events-none">OpenStreetMap • Tap to move pin</div>

@@ -259,6 +259,10 @@ apiRouter.get('/locations/reverse', async (req, res) => {
   });
 });
 
+apiRouter.get('/zones/live-cities', (_req, res) => {
+  res.json({ success: true, liveCities: store.getRegisteredSalonCities() });
+});
+
 apiRouter.post('/zones/check', async (req, res) => {
   const { city, lat, lng } = req.body as { city?: string; lat?: number; lng?: number };
   const result = await store.checkZone(city, lat, lng);

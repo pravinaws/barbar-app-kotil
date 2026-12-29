@@ -35,7 +35,7 @@ fun AtHomeScreen(
     onSwitchLocation: () -> Unit
 ) {
     if (!state.isServiceable) {
-        UnserviceablePlaceholder("Salon at Home", state.selectedCity, onSwitchLocation)
+        UnserviceablePlaceholder("Salon at Home", state.selectedCity, state.liveCities, onSwitchLocation)
         return
     }
 
@@ -83,7 +83,7 @@ fun AtSalonScreen(
     onSwitchLocation: () -> Unit
 ) {
     if (!state.isServiceable) {
-        UnserviceablePlaceholder("At the Salon", state.selectedCity, onSwitchLocation)
+        UnserviceablePlaceholder("At the Salon", state.selectedCity, state.liveCities, onSwitchLocation)
         return
     }
 
@@ -179,7 +179,8 @@ private fun ServiceCard(service: ServiceDto, isMember: Boolean, onAdd: () -> Uni
 }
 
 @Composable
-private fun UnserviceablePlaceholder(title: String, city: String, onSwitchLocation: () -> Unit) {
+private fun UnserviceablePlaceholder(title: String, city: String, liveCities: List<String>, onSwitchLocation: () -> Unit) {
+    val cityText = if (liveCities.isNotEmpty()) liveCities.joinToString(", ") else "a registered salon city"
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -189,7 +190,7 @@ private fun UnserviceablePlaceholder(title: String, city: String, onSwitchLocati
         Spacer(Modifier.height(14.dp))
         Text("$title Not Live in $city", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(8.dp))
-        Text("Switch your location to Delhi, Noida, Gurugram, Faridabad, or Ghaziabad to explore services.", color = BarbarTextMuted, fontSize = 13.sp)
+        Text("Switch your location to $cityText to explore services.", color = BarbarTextMuted, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
         Button(
             onClick = onSwitchLocation,

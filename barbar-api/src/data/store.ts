@@ -458,21 +458,44 @@ export const store = {
     }
   },
 
+  getRegisteredSalonCities(): string[] {
+    return Array.from(
+      new Set(
+        salons
+          .map((s) => (s.city || '').trim())
+          .filter((c) => c.length > 0)
+      )
+    );
+  },
+
   async checkZone(city?: string, lat?: number, lng?: number) {
-    const allZones = zones;
-    let matched: ServiceableZone | undefined;
+    const liveCities = this.getRegisteredSalonCities();
+    let matchedCity: string | undefined;
 
     if (city) {
-      matched = allZones.find((z) => city.toLowerCase().includes(z.cityName.toLowerCase()));
+      matchedCity = liveCities.find((c) => city.toLowerCase().includes(c.toLowerCase()));
     }
-    if (!matched && lat !== undefined && lng !== undefined) {
-      matched = allZones.find((z) => haversineKm(lat, lng, z.centerLat, z.centerLng) <= z.radiusKm);
+    if (!matchedCity && lat !== undefined && lng !== undefined) {
+      const nearbySalon = salons.find((s) => haversineKm(lat, lng, s.lat, s.lng) <= 30);
+      if (nearbySalon) matchedCity = nearbySalon.city;
     }
 
+    const matchedZone = matchedCity
+      ? zones.find((z) => z.cityName.toLowerCase() === matchedCity!.toLowerCase()) || {
+          id: 0,
+          cityName: matchedCity,
+          state: '',
+          centerLat: lat ?? 0,
+          centerLng: lng ?? 0,
+          radiusKm: 30,
+        }
+      : null;
+
     return {
-      isServiceable: Boolean(matched),
-      zone: matched || null,
-      liveCities: allZones.map((z) => z.cityName),
+      isServiceable: Boolean(matchedCity),
+      zone: matchedZone,
+      liveCities,
+      registeredSalonCount: salons.length,
       familiesServed: '1,00,000+',
     };
   },
