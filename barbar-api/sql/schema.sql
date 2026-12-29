@@ -303,3 +303,30 @@ CREATE TABLE IF NOT EXISTS salon_daily_tally (
   INDEX idx_tally_salon_date (salon_id, entry_date),
   CONSTRAINT fk_tally_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- Salon-to-Salon Partner Referrals & Smart Dynamic Monthly Billing (₹99 Base + 2% Smart Ratio)
+CREATE TABLE IF NOT EXISTS salon_partner_referrals (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  referrer_salon_id BIGINT UNSIGNED NOT NULL,
+  referred_salon_name VARCHAR(160) NOT NULL,
+  referral_code VARCHAR(32) NOT NULL,
+  first_booking_completed TINYINT(1) NOT NULL DEFAULT 0,
+  discount_pct_earned INT NOT NULL DEFAULT 15,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_spr_salon FOREIGN KEY (referrer_salon_id) REFERENCES salons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS salon_billing_cycles (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  salon_id BIGINT UNSIGNED NOT NULL,
+  billing_month CHAR(7) NOT NULL, -- YYYY-MM
+  base_fee DECIMAL(10, 2) NOT NULL DEFAULT 99.00,
+  services_count INT NOT NULL DEFAULT 0,
+  bookings_count INT NOT NULL DEFAULT 0,
+  growth_pct INT NOT NULL DEFAULT 0,
+  referral_discount_pct INT NOT NULL DEFAULT 0,
+  final_payable DECIMAL(10, 2) NOT NULL,
+  status ENUM('TRIAL_FREE', 'DUE', 'PAID') NOT NULL DEFAULT 'TRIAL_FREE',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sbc_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

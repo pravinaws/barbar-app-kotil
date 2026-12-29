@@ -132,6 +132,10 @@ let salonIsOpen = true;
 let salonOpeningTime = '09:00 AM';
 let salonClosingTime = '09:00 PM';
 let salonPayoutWallet = 1250;
+let salonActiveMonths = 2; // Month 1 = Free Trial; Month 2+ = ₹99 Base + Smart 2% Ratio
+const salonPartnerReferrals: Array<{ id: number; referredSalonName: string; active: boolean; discountPct: number }> = [
+  { id: 1, referredSalonName: 'Royal Scissors — Rohini', active: true, discountPct: 15 },
+];
 
 const salonSlotSchedules: SlotSchedule[] = [
   { slotTime: '09:30 AM', isEnabled: true },
@@ -1071,6 +1075,60 @@ export const store = {
     };
     membershipPlans.unshift(plan);
     return plan;
+  },
+
+  // --- SALON PARTNER SMART BILLING (₹99 BASE + 2% SMART RATIO) & SALON-TO-SALON REFERRAL ---
+  getPartnerBillingSummary(monthNumber?: number) {
+    const activeMonth = monthNumber ?? salonActiveMonths;
+    const baseFee = 99;
+    const servicesCount = services.length;
+    const bookingsCount = bookings.filter((b) => b.bookingStatus !== 'CANCELLED').length;
+
+    // Smart ratio: first 5 services & first 10 bookings included in basic ₹99.
+    // +2% on basic for every 5 extra services, +2% on basic for every 10 extra bookings (capped at +100%).
+    const extraServiceUnits = Math.max(0, Math.floor((servicesCount - 5) / 5));
+    const extraBookingUnits = Math.max(0, Math.floor((bookingsCount - 10) / 10));
+    const serviceGrowthPct = extraServiceUnits * 2;
+    const bookingGrowthPct = extraBookingUnits * 2;
+    const totalGrowthPct = Math.min(100, serviceGrowthPct + bookingGrowthPct);
+
+    const isTrialFree = activeMonth <= 1;
+    const grossFee = isTrialFree ? 0 : Math.round(baseFee * (1 + totalGrowthPct / 100));
+
+    const activeReferrals = salonPartnerReferrals.filter((r) => r.active);
+    const referralDiscountPct = Math.min(60, activeReferrals.reduce((s, r) => s + r.discountPct, 0));
+    const referralDiscountAmount = isTrialFree ? 0 : Math.round((grossFee * referralDiscountPct) / 100);
+    const finalPayable = isTrialFree ? 0 : Math.max(29, grossFee - referralDiscountAmount);
+
+    return {
+      salonReferralCode: 'SALON001',
+      salonReferralLink: 'https://barbar.app/partner-ref/SALON001',
+      activeMonth,
+      isTrialFree,
+      baseFee,
+      servicesCount,
+      bookingsCount,
+      serviceGrowthPct,
+      bookingGrowthPct,
+      totalGrowthPct,
+      grossFee,
+      activeReferralsCount: activeReferrals.length,
+      referralDiscountPct,
+      referralDiscountAmount,
+      finalPayable,
+      referrals: salonPartnerReferrals,
+    };
+  },
+
+  addActivatedSalonReferral(referredSalonName: string) {
+    const rec = {
+      id: ++nextId,
+      referredSalonName: referredSalonName || `Partner Salon #${salonPartnerReferrals.length + 1}`,
+      active: true,
+      discountPct: 15,
+    };
+    salonPartnerReferrals.unshift(rec);
+    return { referral: rec, billing: this.getPartnerBillingSummary() };
   },
 
   rateSalon(salonId: number, rating: number): Salon | null {

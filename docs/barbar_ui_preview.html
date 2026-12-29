@@ -159,6 +159,10 @@
         { id: 501, code: 'BRB804211', mode: 'AT_SALON', customer: 'Pravin Patil', place: 'Barbar Studio — Connaught Place', date: '2026-12-30', slot: '10:30 AM', otp: '4821', items: 'Classic Haircut + Beard Trim', subtotal: 498, discount: 50, bcpUsed: 100, total: 448, selfieUploaded: false, payoutStatus: 'PENDING', payment: 'ONLINE', status: 'CONFIRMED' }
       ],
       salonPayoutWallet: 1250,
+      salonActiveMonth: 2,
+      salonPartnerReferrals: [
+        { id: 1, name: 'Royal Scissors — Rohini', active: true, disc: 15 }
+      ],
       salonSettings: { autoAccept: false, reminders: true, pushAlerts: true },
       membershipPlans: [
         { id: 1, name: 'Barbar Plus (3 Months)', tagline: 'Save 20% At Home & At the Salon on every booking', price: 299, days: 90, discountPct: 20, active: true },
@@ -565,6 +569,33 @@
       render();
     }
 
+    function calcSalonBilling() {
+      const base = 99;
+      const svcCount = state.services.length;
+      const bkCount = state.bookings.filter(b => b.status !== 'CANCELLED').length + state.dailyTally.length;
+      const extraSvcUnits = Math.max(0, Math.floor((svcCount - 5) / 5));
+      const extraBkUnits = Math.max(0, Math.floor((bkCount - 10) / 10));
+      const svcPct = extraSvcUnits * 2;
+      const bkPct = extraBkUnits * 2;
+      const growthPct = Math.min(100, svcPct + bkPct);
+      const isTrial = state.salonActiveMonth <= 1;
+      const gross = isTrial ? 0 : Math.round(base * (1 + growthPct / 100));
+      const activeRefs = state.salonPartnerReferrals.filter(r => r.active);
+      const refDiscPct = Math.min(60, activeRefs.reduce((s, r) => s + r.disc, 0));
+      const refDiscAmt = isTrial ? 0 : Math.round((gross * refDiscPct) / 100);
+      const net = isTrial ? 0 : Math.max(29, gross - refDiscAmt);
+      return { base, svcCount, bkCount, svcPct, bkPct, growthPct, isTrial, gross, activeRefs, refDiscPct, refDiscAmt, net };
+    }
+
+    function referSalonJoined() {
+      const names = ['Crown Cuts — Saket', 'Urban Fade — Noida', 'Classic Trim — Gurugram', 'Style Lounge — CP'];
+      const name = names[state.salonPartnerReferrals.length % names.length];
+      state.salonPartnerReferrals.unshift({ id: Date.now(), name, active: true, disc: 15 });
+      showAndroidPush('Salon Referral Active! (+15% OFF)', `${name} completed its first booking. Your monthly fee discount updated!`);
+      showToast(`${name} joined & activated! +15% OFF membership.`);
+      render();
+    }
+
     function deleteSalonProfile() {
       state.salons = state.salons.slice(1);
       persistAndBroadcast('salon_deleted');
@@ -716,7 +747,8 @@
         navEl.innerHTML = [
           ['partner_dashboard', 'Dashboard'], ['partner_bookings', `Bookings (${state.bookings.length})`],
           ['partner_tally', 'Daily Tally'], ['partner_store', 'Catalog (Store & Services)'],
-          ['partner_profile_hub', 'Salon Profile & Menu'], ['partner_profile', 'Edit Store Profile & Logo'],
+          ['partner_profile_hub', 'Salon Profile & Menu'], ['partner_billing', 'Partner Billing & Refer Salon'],
+          ['partner_profile', 'Edit Store Profile & Logo'],
           ['partner_memberships', 'Store Memberships (Customer)'], ['partner_schedule', 'Schedule & Slots'],
           ['partner_settings', 'Salon Settings'], ['partner_delete', 'Delete Salon Profile']
         ].map(mkBtn).join('');
@@ -1334,6 +1366,7 @@
         const s = state.salons[0];
         const pMenu = [
           [svg.salon, 'Store Profile & Logo', 'partner_profile'],
+          [svg.gift, 'Partner Billing (₹99) & Refer Salon', 'partner_billing'],
           [svg.crown, `Customer Membership Plans (${state.membershipPlans.length})`, 'partner_memberships'],
           [svg.cal, 'Schedule & Time Slots', 'partner_schedule'],
           [svg.gear, 'Salon Settings', 'partner_settings'],
@@ -1401,6 +1434,55 @@
               <span class="font-semibold">Show Home Service Icon (🏠) on Customer Listing</span>
             </label>
             <button onclick="saveSalonProfile()" class="w-full py-3 rounded-xl sky-btn-pattern text-white font-bold text-sm shadow-sm cursor-pointer">Save &amp; Sync Store Profile</button>
+          </div>`;
+      } else if (state.screen === 'partner_billing') {
+        const b = calcSalonBilling();
+        body.innerHTML = stickyHeader('Partner Billing & Refer', 'partner_profile_hub') + `
+          <div class="p-4 space-y-4 text-xs">
+            <!-- Hero Monthly Fee Card -->
+            <div class="rounded-2xl sky-barber-pattern text-white p-4 space-y-2 shadow-md">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-200">${b.isTrial ? 'Month 1 • Free Trial' : `Month ${state.salonActiveMonth} • Active Billing`}</span>
+                <button onclick="state.salonActiveMonth = state.salonActiveMonth === 1 ? 2 : 1; render()" class="px-2 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer">
+                  Switch Month ${state.salonActiveMonth === 1 ? '2+' : '1 (Free)'}
+                </button>
+              </div>
+              <div class="text-3xl font-extrabold">${b.isTrial ? '₹0 FREE' : `₹${b.net} / mo`}</div>
+              <div class="text-amber-50/90">Base ₹99 + 2% per 5 extra services &amp; 10 extra bookings (Smart Ratio)</div>
+            </div>
+
+            <!-- Transparent Smart Ratio Breakdown -->
+            <div class="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-1.5">
+              <div class="font-bold text-[#111111] mb-1">Smart Monthly Calculation</div>
+              <div class="flex justify-between"><span>Basic Salon Plan (after Month 1)</span><span class="font-bold">₹${b.base}</span></div>
+              <div class="flex justify-between text-gray-600"><span>Services (${b.svcCount} listed • +2% / 5 extra)</span><span>+${b.svcPct}%</span></div>
+              <div class="flex justify-between text-gray-600"><span>Bookings &amp; Tally (${b.bkCount} • +2% / 10 extra)</span><span>+${b.bkPct}%</span></div>
+              <div class="flex justify-between font-semibold pt-1 border-t border-gray-200"><span>Gross Monthly Fee</span><span>₹${b.gross}</span></div>
+              <div class="flex justify-between text-green-700 font-bold"><span>Salon Referral Discount (${b.activeRefs.length} active • -${b.refDiscPct}%)</span><span>-₹${b.refDiscAmt}</span></div>
+              <div class="flex justify-between text-sm font-extrabold pt-1 border-t border-gray-200"><span>Final Payable</span><span class="text-[#0F172A]">₹${b.net}</span></div>
+            </div>
+
+            <!-- Refer Another Salon Owner -->
+            <div class="p-3.5 rounded-2xl sky-soft-pattern border border-[#FDE68A] space-y-2.5">
+              <div class="font-bold text-sm text-[#0F172A]">Refer Another Salon Owner 🤝</div>
+              <div class="text-gray-600 leading-relaxed">Earn <strong>15% OFF</strong> your monthly membership (up to 60% OFF) for every salon that joins via your link and completes its first booking!</div>
+              <div class="flex items-center gap-2 p-2 pl-3 rounded-xl bg-white border border-gray-300">
+                <span class="font-mono text-[#B45309] truncate flex-1">https://barbar.app/partner-ref/SALON001</span>
+                <button onclick="showToast('Partner referral link copied!')" class="px-2.5 py-1 rounded-lg bg-[#FEF3C7] text-[#0F172A] font-bold cursor-pointer">Copy</button>
+              </div>
+              <button onclick="referSalonJoined()" class="w-full py-2.5 rounded-xl bg-[#0F172A] text-white font-bold cursor-pointer">
+                + Simulate Referred Salon Active (+15% OFF)
+              </button>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="font-bold text-gray-700">Referred Salons (${state.salonPartnerReferrals.length})</div>
+              ${state.salonPartnerReferrals.map(r => `
+                <div class="p-2.5 rounded-xl border border-gray-200 flex items-center justify-between">
+                  <span class="font-semibold">${r.name}</span>
+                  <span class="px-2 py-0.5 rounded bg-green-50 text-green-700 font-bold">Active • -${r.disc}%</span>
+                </div>`).join('')}
+            </div>
           </div>`;
       } else if (state.screen === 'partner_memberships') {
         body.innerHTML = stickyHeader('Store Memberships', 'partner_profile_hub', `<button onclick="state.showPlanForm=!state.showPlanForm; render()" class="px-2.5 py-1.5 rounded-lg bg-[#0F172A] text-white text-xs font-bold cursor-pointer">+ Add Plan</button>`) + `

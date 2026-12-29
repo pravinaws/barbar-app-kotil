@@ -629,6 +629,23 @@ apiRouter.post('/partner/memberships', (req, res) => {
   res.status(201).json({ success: true, plan });
 });
 
+// --- SALON PARTNER SMART BILLING (₹99 BASE + 2% RATIO) & SALON-TO-SALON REFERRAL ---
+apiRouter.get('/partner/billing', (req, res) => {
+  const month = req.query.month ? Number(req.query.month) : undefined;
+  res.json({ success: true, billing: store.getPartnerBillingSummary(month) });
+});
+
+apiRouter.post('/partner/referrals/activate', (req, res) => {
+  const { referredSalonName } = req.body as { referredSalonName?: string };
+  const result = store.addActivatedSalonReferral(referredSalonName || 'New Partner Salon');
+  broadcastEvent('salon_referral_activated', result.billing);
+  res.status(201).json({
+    success: true,
+    ...result,
+    message: 'Referred salon activated! +15% OFF applied to your monthly partner membership.',
+  });
+});
+
 apiRouter.post('/salons/:id/reviews', (req, res) => {
   const salonId = Number(req.params.id);
   const rating = Number(req.body.rating);
