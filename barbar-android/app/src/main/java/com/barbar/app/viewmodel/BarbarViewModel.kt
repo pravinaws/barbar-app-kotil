@@ -26,6 +26,8 @@ data class BarbarUiState(
     val userRole: String = "CUSTOMER", // "CUSTOMER" or "SALON_OWNER"
     val user: UserDto = UserDto(),
     val salonIsOpen: Boolean = true,
+    val salonPlanType: String = "FREE_TRIAL", // FREE_TRIAL | MONTHLY | YEARLY
+    val salonDaysRemaining: Int = 30, // 5..1 shows warning; 0 locks all salon screens except billing
     val salonOpeningTime: String = "09:00 AM",
     val salonClosingTime: String = "09:00 PM",
     val salonSlotSchedules: List<SlotScheduleDto> = listOf(
@@ -853,5 +855,21 @@ class BarbarViewModel : ViewModel() {
         val gross = kotlin.math.round(499.0 * (1.0 + growthPct / 100.0)).toInt()
         val refDiscPct = (activeReferredSalons * 10).coerceAtMost(50)
         return (gross - kotlin.math.round(gross * refDiscPct / 100.0).toInt()).coerceAtLeast(99)
+    }
+
+    fun computeSalonYearlyFee(activeReferredSalons: Int): Int {
+        val monthly = computeSalonMonthlyFee(2, activeReferredSalons)
+        return kotlin.math.round(monthly * 12.0 * 0.70).toInt() // 30% OFF yearly plan
+    }
+
+    fun renewSalonSubscription(planCycle: String) {
+        val days = if (planCycle == "YEARLY") 365 else 30
+        _uiState.update {
+            it.copy(
+                salonPlanType = planCycle,
+                salonDaysRemaining = days,
+                snackbarMessage = "Subscription renewed ($planCycle • $days days). All salon features unlocked!"
+            )
+        }
     }
 }

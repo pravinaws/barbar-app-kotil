@@ -132,7 +132,12 @@ let salonIsOpen = true;
 let salonOpeningTime = '09:00 AM';
 let salonClosingTime = '09:00 PM';
 let salonPayoutWallet = 1250;
-let salonActiveMonths = 2; // Month 1 = Free Trial; Month 2+ = ₹499 Base + Smart 2% Ratio - 10% recurring referral
+let salonActiveMonths = 1; // Default Month 1 = 30-day Free Trial on registration
+let salonSubscription = {
+  planType: 'FREE_TRIAL' as 'FREE_TRIAL' | 'MONTHLY' | 'YEARLY',
+  trialUsed: true,
+  daysRemaining: 30, // 5..1 shows dashboard warning; 0 locks all partner endpoints except billing/pay
+};
 const salonPartnerReferrals: Array<{ id: number; referredSalonName: string; active: boolean; discountPct: number }> = [
   { id: 1, referredSalonName: 'Royal Scissors — Rohini', active: true, discountPct: 10 },
 ];
@@ -1117,33 +1122,60 @@ export const store = {
     return plan;
   },
 
-  // --- SALON PARTNER SMART BILLING (₹499 BASE + 2% RATIO, 10% RECURRING REFERRAL, RAZORPAY AUTOPAY) ---
+  // --- SALON PARTNER SMART BILLING (1-MO FREE TRIAL -> ₹499+2% MONTHLY / 30% OFF YEARLY + EXPIRY LOCK) ---
+  isSalonSubscriptionExpired(): boolean {
+    return salonSubscription.daysRemaining <= 0;
+  },
+
+  setSalonSubscriptionDaysForTest(days: number) {
+    salonSubscription.daysRemaining = Math.max(0, Math.floor(days));
+    if (days <= 5 && salonSubscription.planType === 'FREE_TRIAL') {
+      salonActiveMonths = 2;
+    }
+    return this.getPartnerBillingSummary();
+  },
+
   getPartnerBillingSummary(monthNumber?: number) {
     const activeMonth = monthNumber ?? salonActiveMonths;
     const baseFee = 499;
     const servicesCount = services.length;
     const bookingsCount = bookings.filter((b) => b.bookingStatus !== 'CANCELLED').length;
 
-    // Smart ratio: first 5 services & first 10 bookings included in basic ₹499.
-    // +2% on basic for every 5 extra services, +2% on basic for every 10 extra bookings (capped at +100%).
     const extraServiceUnits = Math.max(0, Math.floor((servicesCount - 5) / 5));
     const extraBookingUnits = Math.max(0, Math.floor((bookingsCount - 10) / 10));
     const serviceGrowthPct = extraServiceUnits * 2;
     const bookingGrowthPct = extraBookingUnits * 2;
     const totalGrowthPct = Math.min(100, serviceGrowthPct + bookingGrowthPct);
 
-    const isTrialFree = activeMonth <= 1;
-    const grossFee = isTrialFree ? 0 : Math.round(baseFee * (1 + totalGrowthPct / 100));
-
-    // Recurring 10% OFF each month from Month 2+ per active referred salon (max 50% OFF)
+    const grossMonthlyFee = Math.round(baseFee * (1 + totalGrowthPct / 100));
     const activeReferrals = salonPartnerReferrals.filter((r) => r.active);
-    const referralDiscountPct = isTrialFree ? 0 : Math.min(50, activeReferrals.length * 10);
-    const referralDiscountAmount = isTrialFree ? 0 : Math.round((grossFee * referralDiscountPct) / 100);
-    const finalPayable = isTrialFree ? 0 : Math.max(99, grossFee - referralDiscountAmount);
+    const referralDiscountPct = Math.min(50, activeReferrals.length * 10);
+    const referralDiscountAmount = Math.round((grossMonthlyFee * referralDiscountPct) / 100);
+    const monthlyPayable = Math.max(99, grossMonthlyFee - referralDiscountAmount);
+
+    // Yearly plan = 12 months with 30% OFF
+    const yearlyBeforeDiscount = monthlyPayable * 12;
+    const yearlyDiscountPct = 30;
+    const yearlyPayable = Math.round(yearlyBeforeDiscount * 0.70);
+    const yearlySavings = yearlyBeforeDiscount - yearlyPayable;
+
+    const isTrialFree = salonSubscription.planType === 'FREE_TRIAL' && salonSubscription.daysRemaining > 0 && activeMonth <= 1;
+    const isExpired = salonSubscription.daysRemaining <= 0;
+    const showExpiryWarning = salonSubscription.daysRemaining >= 1 && salonSubscription.daysRemaining <= 5;
+    const warningMessage = isExpired
+      ? 'Your subscription has expired. All booking & service features are locked until you renew.'
+      : showExpiryWarning
+        ? `Your subscription plan will end in ${salonSubscription.daysRemaining} day${salonSubscription.daysRemaining === 1 ? '' : 's'}! Renew now to avoid interruption.`
+        : null;
 
     return {
       salonReferralCode: 'SALON001',
       salonReferralLink: 'https://barbar.app/partner-ref/SALON001',
+      planType: salonSubscription.planType,
+      daysRemaining: salonSubscription.daysRemaining,
+      isExpired,
+      showExpiryWarning,
+      warningMessage,
       activeMonth,
       isTrialFree,
       baseFee,
@@ -1152,11 +1184,16 @@ export const store = {
       serviceGrowthPct,
       bookingGrowthPct,
       totalGrowthPct,
-      grossFee,
+      grossFee: grossMonthlyFee,
       activeReferralsCount: activeReferrals.length,
       referralDiscountPct,
       referralDiscountAmount,
-      finalPayable,
+      finalPayable: isTrialFree ? 0 : monthlyPayable,
+      monthlyPayable,
+      yearlyBeforeDiscount,
+      yearlyDiscountPct,
+      yearlyPayable,
+      yearlySavings,
       referrals: salonPartnerReferrals,
       autoPayMandate: salonAutoPayMandate,
       paymentHistory: salonMembershipPayments,
@@ -1184,21 +1221,30 @@ export const store = {
     return { mandate: salonAutoPayMandate, billing: this.getPartnerBillingSummary() };
   },
 
-  chargeRazorpayAutoPay(billingMonth?: string) {
+  chargeRazorpayAutoPay(billingMonth?: string, planCycle: 'MONTHLY' | 'YEARLY' = 'MONTHLY') {
     const summary = this.getPartnerBillingSummary(Math.max(2, salonActiveMonths));
     if (!salonAutoPayMandate) {
       return { error: 'Please enable Razorpay UPI AutoPay or Credit Card subscription first' };
     }
+    const isYearly = planCycle === 'YEARLY';
+    const amountPaid = isYearly ? summary.yearlyPayable : summary.monthlyPayable;
+    const discountApplied = isYearly ? summary.yearlySavings + summary.referralDiscountAmount * 12 : summary.referralDiscountAmount;
+
+    // Renew & unlock salon immediately!
+    salonSubscription.planType = isYearly ? 'YEARLY' : 'MONTHLY';
+    salonSubscription.daysRemaining = isYearly ? 365 : 30;
+    salonActiveMonths = Math.max(2, salonActiveMonths + 1);
+
     const payment = {
       id: ++nextId,
-      billingMonth: billingMonth || new Date().toISOString().slice(0, 7),
+      billingMonth: `${billingMonth || new Date().toISOString().slice(0, 7)} (${isYearly ? 'Yearly 30% OFF' : 'Monthly'})`,
       transactionId: `pay_Rzp${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
       subscriptionId: salonAutoPayMandate.subscriptionId,
       method: salonAutoPayMandate.method,
       instrumentLabel: salonAutoPayMandate.instrumentLabel,
-      grossAmount: summary.grossFee,
-      referralDiscountAmt: summary.referralDiscountAmount,
-      amountPaid: summary.finalPayable,
+      grossAmount: isYearly ? summary.yearlyBeforeDiscount : summary.grossFee,
+      referralDiscountAmt: discountApplied,
+      amountPaid,
       status: 'PAID' as const,
       paidAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
     };

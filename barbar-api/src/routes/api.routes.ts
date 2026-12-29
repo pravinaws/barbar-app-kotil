@@ -415,11 +415,23 @@ apiRouter.get('/cms/:slug', (req, res) => {
 });
 
 // --- SALON PARTNER MANAGEMENT PORTAL ---
+function requireActiveSalonSubscription(_req: AuthenticatedRequest, res: Response, next: () => void) {
+  if (store.isSalonSubscriptionExpired()) {
+    res.status(402).json({
+      success: false,
+      code: 'SUBSCRIPTION_EXPIRED',
+      message: 'Salon subscription expired. Only the billing & renewal page is accessible until renewed.',
+    });
+    return;
+  }
+  next();
+}
+
 apiRouter.get('/partner/dashboard', (_req, res) => {
-  res.json({ success: true, ...store.getPartnerDashboard() });
+  res.json({ success: true, ...store.getPartnerDashboard(), subscription: store.getPartnerBillingSummary() });
 });
 
-apiRouter.patch('/partner/bookings/:id/status', (req, res) => {
+apiRouter.patch('/partner/bookings/:id/status', requireActiveSalonSubscription, (req, res) => {
   const id = Number(req.params.id);
   const { status, otp } = req.body as { status: 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'; otp?: string };
   const result = store.updatePartnerBookingStatus(id, status, otp);
@@ -435,7 +447,7 @@ apiRouter.get('/partner/store', (_req, res) => {
   res.json({ success: true, ...store.getPartnerStore() });
 });
 
-apiRouter.post('/partner/store/products', (req, res) => {
+apiRouter.post('/partner/store/products', requireActiveSalonSubscription, (req, res) => {
   const { name, description, category, price, discountPct = 0, stockQty = 10 } = req.body;
   const numPrice = Number(price);
   const numDisc = Number(discountPct);
@@ -457,7 +469,7 @@ apiRouter.patch('/partner/store/products/:id/toggle', (req, res) => {
   res.json({ success: true, product });
 });
 
-apiRouter.post('/partner/store/services', (req, res) => {
+apiRouter.post('/partner/store/services', requireActiveSalonSubscription, (req, res) => {
   const { name, categoryName, durationMins, basePrice, availableAtHome = false, homeVisitCharge = 0 } = req.body;
   const numPrice = Number(basePrice);
   const numVisit = Number(homeVisitCharge);
@@ -481,7 +493,7 @@ apiRouter.get('/partner/schedule', (_req, res) => {
   res.json({ success: true, ...store.getPartnerSchedule() });
 });
 
-apiRouter.put('/partner/schedule', (req, res) => {
+apiRouter.put('/partner/schedule', requireActiveSalonSubscription, (req, res) => {
   const schedule = store.updatePartnerSchedule(req.body);
   broadcastEvent('schedule_updated', schedule);
   res.json({ success: true, ...schedule });
@@ -543,7 +555,7 @@ apiRouter.get('/partner/tally', (req, res) => {
   res.json({ success: true, ...store.getDailyTally(date) });
 });
 
-apiRouter.post('/partner/tally', (req, res) => {
+apiRouter.post('/partner/tally', requireActiveSalonSubscription, (req, res) => {
   const { entryDate, entryTime, gender = 'MALE', serviceName, amount, paymentMode = 'CASH' } = req.body;
   const numAmount = Number(amount);
   if (!serviceName || !Number.isFinite(numAmount) || numAmount <= 0) {
@@ -662,14 +674,30 @@ apiRouter.post('/partner/billing/autopay/setup', (req, res) => {
 });
 
 apiRouter.post('/partner/billing/pay-now', (req, res) => {
-  const { billingMonth } = req.body as { billingMonth?: string };
-  const result = store.chargeRazorpayAutoPay(billingMonth);
+  const { billingMonth, planCycle = 'MONTHLY' } = req.body as {
+    billingMonth?: string;
+    planCycle?: 'MONTHLY' | 'YEARLY';
+  };
+  const resolvedCycle = planCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+  const result = store.chargeRazorpayAutoPay(billingMonth, resolvedCycle);
   if ('error' in result) {
     res.status(400).json({ success: false, message: result.error });
     return;
   }
   broadcastEvent('membership_paid', result.payment);
   res.status(201).json({ success: true, ...result });
+});
+
+// Dev/QA helper to simulate 5, 3, 2, 1, 0 days remaining in real time
+apiRouter.post('/partner/billing/simulate-days', (req, res) => {
+  const days = Number(req.body.days);
+  if (!Number.isFinite(days) || days < 0) {
+    res.status(400).json({ success: false, message: 'Valid non-negative days required' });
+    return;
+  }
+  const billing = store.setSalonSubscriptionDaysForTest(days);
+  broadcastEvent('subscription_days_updated', billing);
+  res.json({ success: true, billing });
 });
 
 apiRouter.post('/salons/:id/reviews', (req, res) => {

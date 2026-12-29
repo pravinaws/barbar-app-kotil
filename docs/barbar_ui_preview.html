@@ -159,7 +159,9 @@
         { id: 501, code: 'BRB804211', mode: 'AT_SALON', customer: 'Pravin Patil', place: 'Barbar Studio — Connaught Place', date: '2026-12-30', slot: '10:30 AM', otp: '4821', items: 'Classic Haircut + Beard Trim', subtotal: 498, discount: 50, bcpUsed: 100, total: 448, selfieUploaded: false, payoutStatus: 'PENDING', payment: 'ONLINE', status: 'CONFIRMED' }
       ],
       salonPayoutWallet: 1250,
-      salonActiveMonth: 2,
+      salonPlanType: 'FREE_TRIAL', // FREE_TRIAL | MONTHLY | YEARLY
+      salonDaysRemaining: 5, // Starts at 5d so warning banner is immediately testable; switchable to 30d/5d/3d/2d/1d/0d
+      salonBillingCycle: 'YEARLY', // MONTHLY | YEARLY (30% OFF)
       salonPartnerReferrals: [
         { id: 1, name: 'Royal Scissors — Rohini', active: true, disc: 10 }
       ],
@@ -354,6 +356,13 @@
     function go(s) {
       if (s.startsWith('partner_') && state.loggedInRole !== 'SALON_OWNER') {
         showToast('Logout first to login as Salon Partner.');
+        return;
+      }
+      // HARD LOCK GATE: When Salon subscription expires (0 days left), ONLY partner_billing is accessible!
+      if (state.loggedInRole === 'SALON_OWNER' && state.salonDaysRemaining <= 0 && s.startsWith('partner_') && s !== 'partner_billing') {
+        showToast('🔒 Subscription Expired! Renew Monthly or Yearly to unlock Salon app.');
+        state.screen = 'partner_billing';
+        render();
         return;
       }
       if ((s.startsWith('tab_') || s === 'cart' || s === 'bookings' || s === 'membership') && state.loggedInRole === 'SALON_OWNER') {
@@ -586,13 +595,57 @@
       const svcPct = extraSvcUnits * 2;
       const bkPct = extraBkUnits * 2;
       const growthPct = Math.min(100, svcPct + bkPct);
-      const isTrial = state.salonActiveMonth <= 1;
-      const gross = isTrial ? 0 : Math.round(base * (1 + growthPct / 100));
+      const gross = Math.round(base * (1 + growthPct / 100));
       const activeRefs = state.salonPartnerReferrals.filter(r => r.active);
-      const refDiscPct = isTrial ? 0 : Math.min(50, activeRefs.length * 10);
-      const refDiscAmt = isTrial ? 0 : Math.round((gross * refDiscPct) / 100);
-      const net = isTrial ? 0 : Math.max(99, gross - refDiscAmt);
-      return { base, svcCount, bkCount, svcPct, bkPct, growthPct, isTrial, gross, activeRefs, refDiscPct, refDiscAmt, net };
+      const refDiscPct = Math.min(50, activeRefs.length * 10);
+      const refDiscAmt = Math.round((gross * refDiscPct) / 100);
+      const monthlyNet = Math.max(99, gross - refDiscAmt);
+      const yearlyBefore = monthlyNet * 12;
+      const yearlyNet = Math.round(yearlyBefore * 0.70); // 30% OFF yearly plan
+      const yearlySavings = yearlyBefore - yearlyNet;
+      const selectedPayable = state.salonBillingCycle === 'YEARLY' ? yearlyNet : monthlyNet;
+      const isExpired = state.salonDaysRemaining <= 0;
+      const showWarn = state.salonDaysRemaining >= 1 && state.salonDaysRemaining <= 5;
+      return { base, svcCount, bkCount, svcPct, bkPct, growthPct, gross, activeRefs, refDiscPct, refDiscAmt, monthlyNet, yearlyBefore, yearlyNet, yearlySavings, selectedPayable, isExpired, showWarn };
+    }
+
+    function setSalonDays(days) {
+      state.salonDaysRemaining = days;
+      if (days <= 0) {
+        showAndroidPush('🔒 Subscription Expired', 'Salon booking & services are locked. Renew Monthly or Yearly to restore access.');
+        showToast('Subscription Expired — All tabs locked except Payment Page!');
+        state.screen = 'partner_billing';
+      } else if (days <= 5) {
+        showAndroidPush(`⚠️ Plan Ends in ${days} Day${days === 1 ? '' : 's'}`, 'Renew Monthly or Yearly (30% OFF) to keep receiving bookings.');
+        showToast(`Warning active: Plan ends in ${days} day(s)`);
+      } else {
+        showToast(`1-Month Free Trial active (${days} days left)`);
+      }
+      render();
+    }
+
+    function runRazorpayAutoDebit() {
+      const b = calcSalonBilling();
+      const isYearly = state.salonBillingCycle === 'YEARLY';
+      const amt = isYearly ? b.yearlyNet : b.monthlyNet;
+      const txnId = 'pay_Rzp' + Math.random().toString(36).substring(2, 9).toUpperCase();
+      const methodLabel = state.razorpayMethod === 'UPI_AUTOPAY' ? 'UPI AutoPay' : 'Credit Card AutoPay';
+      const instrument = state.razorpayMethod === 'UPI_AUTOPAY' ? state.razorpayUpiId : state.razorpayCardLabel;
+      state.salonPlanType = isYearly ? 'YEARLY' : 'MONTHLY';
+      state.salonDaysRemaining = isYearly ? 365 : 30;
+      state.salonMembershipHistory.unshift({
+        id: Date.now(),
+        month: isYearly ? 'Yearly Plan (30% OFF • 365d)' : 'Monthly Plan (30d)',
+        txnId,
+        method: methodLabel,
+        instrument,
+        amount: amt,
+        disc: isYearly ? b.yearlySavings : b.refDiscAmt,
+        date: 'Just now'
+      });
+      showAndroidPush(`✅ Subscription Renewed (₹${amt})`, `Razorpay ${methodLabel} • Txn ID: ${txnId}. All salon features unlocked!`);
+      showToast(`Renewed! All salon features unlocked (${state.salonDaysRemaining} days).`);
+      go('partner_dashboard');
     }
 
     function referSalonJoined() {
@@ -614,27 +667,6 @@
       state.razorpayActive = true;
       showAndroidPush('Razorpay AutoPay Active', `Subscription ${state.razorpaySubId} linked via ${state.razorpayMethod === 'UPI_AUTOPAY' ? state.razorpayUpiId : state.razorpayCardLabel}.`);
       showToast(`Razorpay AutoPay Mandate ${state.razorpaySubId} activated!`);
-      render();
-    }
-
-    function runRazorpayAutoDebit() {
-      const b = calcSalonBilling();
-      if (b.isTrial) { showToast('Month 1 is Free Trial — Switch to Month 2+ to test AutoPay!'); return; }
-      const txnId = 'pay_Rzp' + Math.random().toString(36).substring(2, 9).toUpperCase();
-      const methodLabel = state.razorpayMethod === 'UPI_AUTOPAY' ? 'UPI AutoPay' : 'Credit Card AutoPay';
-      const instrument = state.razorpayMethod === 'UPI_AUTOPAY' ? state.razorpayUpiId : state.razorpayCardLabel;
-      state.salonMembershipHistory.unshift({
-        id: Date.now(),
-        month: `2026-12 (M${state.salonActiveMonth})`,
-        txnId,
-        method: methodLabel,
-        instrument,
-        amount: b.net,
-        disc: b.refDiscAmt,
-        date: 'Just now'
-      });
-      showAndroidPush(`Membership Paid ₹${b.net}`, `Razorpay ${methodLabel} • Txn ID: ${txnId}`);
-      showToast(`Paid ₹${b.net} via Razorpay! Txn ID: ${txnId}`);
       render();
     }
 
@@ -1389,8 +1421,17 @@
       } else if (state.screen === 'partner_dashboard') {
         const rev = state.bookings.filter(b => b.status !== 'CANCELLED').reduce((s, b) => s + b.total, 0);
         const tallyToday = state.dailyTally.filter(e => e.date === '2026-12-30').reduce((s, e) => s + e.amount, 0);
+        const bill = calcSalonBilling();
         body.innerHTML = stickyHeader('Salon Dashboard', null, `<button onclick="logoutUser()" class="px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold cursor-pointer">Logout</button>`) + `
           <div class="p-4 space-y-4">
+            ${bill.showWarn ? `
+              <div onclick="go('partner_billing')" class="p-3.5 rounded-2xl bg-red-50 border border-red-300 text-red-800 space-y-1.5 cursor-pointer">
+                <div class="font-extrabold text-xs flex items-center justify-between">
+                  <span>⚠️ Subscription ends in ${state.salonDaysRemaining} day${state.salonDaysRemaining===1?'':'s'}!</span>
+                  <span class="px-2 py-0.5 rounded bg-red-600 text-white text-[10px]">Renew</span>
+                </div>
+                <div class="text-[11px] text-red-700">Renew Monthly (₹${bill.monthlyNet}) or Yearly 30% OFF (₹${bill.yearlyNet}) before access is blocked.</div>
+              </div>` : ''}
             <div class="p-4 rounded-2xl ${state.salonIsOpen ? 'bg-[#FEF3C7]' : 'bg-gray-100'} flex items-center justify-between">
               <div><div class="font-bold text-sm ${state.salonIsOpen ? 'text-[#0F172A]' : 'text-gray-600'}">${state.salonIsOpen ? 'Salon is OPEN' : 'Salon is CLOSED'}</div><div class="text-xs text-gray-500">09:00 AM – 09:00 PM</div></div>
               <input type="checkbox" ${state.salonIsOpen ? 'checked' : ''} onchange="state.salonIsOpen=this.checked; render()" class="accent-[#0F172A] w-5 h-5 cursor-pointer" />
@@ -1479,29 +1520,41 @@
           </div>`;
       } else if (state.screen === 'partner_billing') {
         const b = calcSalonBilling();
-        body.innerHTML = stickyHeader('Partner Billing & AutoPay', 'partner_profile_hub') + `
+        body.innerHTML = stickyHeader(b.isExpired ? 'Renew Subscription (Locked)' : 'Partner Billing & Renewal', b.isExpired ? null : 'partner_profile_hub', b.isExpired ? `<button onclick="logoutUser()" class="px-2.5 py-1 rounded-lg border border-gray-200 text-xs font-semibold cursor-pointer">Logout</button>` : '') + `
           <div class="p-4 space-y-4 text-xs">
-            <!-- Hero Monthly Fee Card -->
-            <div class="rounded-2xl sky-barber-pattern text-white p-4 space-y-2 shadow-md">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-200">${b.isTrial ? 'Month 1 • Free Trial' : `Month ${state.salonActiveMonth} • Razorpay AutoPay`}</span>
-                <button onclick="state.salonActiveMonth = state.salonActiveMonth === 1 ? 2 : 1; render()" class="px-2 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer">
-                  Switch Month ${state.salonActiveMonth === 1 ? '2+' : '1 (Free)'}
-                </button>
+            ${b.isExpired ? `
+              <div class="p-3.5 rounded-2xl bg-red-600 text-white space-y-1 shadow-md">
+                <div class="font-extrabold text-sm">🔒 Subscription Plan Expired</div>
+                <div class="text-xs text-red-100">Bookings, Services, Schedule &amp; Daily Tally are blocked. Renew Monthly or Yearly below to restore access immediately.</div>
+              </div>` : b.showWarn ? `
+              <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 font-bold">
+                ⚠️ Your subscription plan will end in ${state.salonDaysRemaining} day${state.salonDaysRemaining===1?'':'s'}! Renew before expiry.
+              </div>` : ''}
+
+            <!-- Real-Time Lifecycle Simulator Bar -->
+            <div class="p-2.5 rounded-xl bg-gray-50 border border-gray-200 space-y-1.5">
+              <div class="font-bold text-[11px] text-gray-500">Test Real-Time Expiry Countdown (Days Left: ${state.salonDaysRemaining})</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${[30, 5, 3, 2, 1, 0].map(d => `
+                  <button onclick="setSalonDays(${d})" class="px-2 py-1 rounded-lg border font-bold cursor-pointer ${state.salonDaysRemaining===d ? (d===0 ? 'bg-red-600 text-white border-red-600' : 'bg-[#0F172A] text-white border-[#0F172A]') : 'bg-white border-gray-200 text-gray-700'}">
+                    ${d === 30 ? '30d Free' : d === 0 ? '0d (LOCK)' : `${d}d Left`}
+                  </button>`).join('')}
               </div>
-              <div class="text-3xl font-extrabold">${b.isTrial ? '₹0 FREE' : `₹${b.net} / mo`}</div>
-              <div class="text-amber-50/90">Base ₹499 + 2% growth ratio • Recurring 10% OFF per active salon referral</div>
             </div>
 
-            <!-- Transparent Smart Ratio Breakdown -->
-            <div class="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-1.5">
-              <div class="font-bold text-[#111111] mb-1">Monthly Membership Calculation</div>
-              <div class="flex justify-between"><span>Basic Salon Plan (Month 2+)</span><span class="font-bold">₹${b.base}</span></div>
-              <div class="flex justify-between text-gray-600"><span>Services (${b.svcCount} listed • +2% / 5 extra)</span><span>+${b.svcPct}%</span></div>
-              <div class="flex justify-between text-gray-600"><span>Bookings &amp; Tally (${b.bkCount} • +2% / 10 extra)</span><span>+${b.bkPct}%</span></div>
-              <div class="flex justify-between font-semibold pt-1 border-t border-gray-200"><span>Gross Monthly Total</span><span>₹${b.gross}</span></div>
-              <div class="flex justify-between text-green-700 font-bold"><span>Recurring Referral Discount (${b.activeRefs.length} × 10% = -${b.refDiscPct}%)</span><span>-₹${b.refDiscAmt}</span></div>
-              <div class="flex justify-between text-sm font-extrabold pt-1 border-t border-gray-200"><span>AutoPay Total Payable</span><span class="text-[#0F172A]">₹${b.net}</span></div>
+            <!-- Plan Selector: Monthly vs Yearly (30% OFF) -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <button onclick="state.salonBillingCycle='MONTHLY'; render()" class="p-3 rounded-2xl border-2 text-left cursor-pointer ${state.salonBillingCycle==='MONTHLY' ? 'border-[#0F172A] bg-[#FFFBEB]' : 'border-gray-200 bg-white'}">
+                <div class="font-bold text-xs text-gray-500">MONTHLY (30d)</div>
+                <div class="text-lg font-extrabold text-[#0F172A] mt-0.5">₹${b.monthlyNet}<span class="text-[10px] font-normal">/mo</span></div>
+                <div class="text-[10px] text-gray-500 mt-0.5">₹499 + ${b.growthPct}% − ${b.refDiscPct}% ref</div>
+              </button>
+              <button onclick="state.salonBillingCycle='YEARLY'; render()" class="p-3 rounded-2xl border-2 text-left cursor-pointer relative ${state.salonBillingCycle==='YEARLY' ? 'border-[#0F172A] bg-[#FFFBEB]' : 'border-gray-200 bg-white'}">
+                <span class="absolute -top-2 right-2 px-1.5 py-0.5 rounded bg-green-600 text-white text-[10px] font-extrabold">30% OFF</span>
+                <div class="font-bold text-xs text-gray-500">YEARLY (365d)</div>
+                <div class="text-lg font-extrabold text-[#0F172A] mt-0.5">₹${b.yearlyNet}<span class="text-[10px] font-normal">/yr</span></div>
+                <div class="text-[10px] text-green-700 font-bold mt-0.5">Save ₹${b.yearlySavings}</div>
+              </button>
             </div>
 
             <!-- Razorpay AutoPay Subscription (UPI AutoPay or Credit Card) -->
@@ -1520,7 +1573,7 @@
               <div class="text-[11px] text-gray-500 font-mono">Mandate ID: ${state.razorpaySubId}</div>
               <div class="grid grid-cols-2 gap-2">
                 <button onclick="saveRazorpayMandate()" class="py-2.5 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-bold cursor-pointer">Save Mandate</button>
-                <button onclick="runRazorpayAutoDebit()" class="py-2.5 rounded-xl bg-[#0F172A] text-white font-bold cursor-pointer">Auto-Pay ₹${b.net}</button>
+                <button onclick="runRazorpayAutoDebit()" class="py-2.5 rounded-xl bg-[#0F172A] text-white font-bold cursor-pointer">Pay ₹${b.selectedPayable} &amp; Renew</button>
               </div>
             </div>
 
