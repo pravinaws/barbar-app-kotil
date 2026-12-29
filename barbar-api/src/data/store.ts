@@ -1162,17 +1162,31 @@ export const store = {
     const isTrialFree = salonSubscription.planType === 'FREE_TRIAL' && salonSubscription.daysRemaining > 0 && activeMonth <= 1;
     const isExpired = salonSubscription.daysRemaining <= 0;
     const showExpiryWarning = salonSubscription.daysRemaining >= 1 && salonSubscription.daysRemaining <= 5;
+    const planLabel =
+      salonSubscription.planType === 'YEARLY'
+        ? 'Yearly Plan (30% OFF)'
+        : salonSubscription.planType === 'MONTHLY'
+          ? 'Monthly Plan'
+          : '1-Month Free Trial';
+    const expiryDateObj = new Date(Date.now() + Math.max(0, salonSubscription.daysRemaining) * 86400000);
+    const expiresAt = `${expiryDateObj.getFullYear()}-${String(expiryDateObj.getMonth() + 1).padStart(2, '0')}-${String(expiryDateObj.getDate()).padStart(2, '0')}`;
+    const expiresAtFormatted = isExpired
+      ? 'Expired'
+      : expiryDateObj.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
     const warningMessage = isExpired
       ? 'Your subscription has expired. All booking & service features are locked until you renew.'
       : showExpiryWarning
-        ? `Your subscription plan will end in ${salonSubscription.daysRemaining} day${salonSubscription.daysRemaining === 1 ? '' : 's'}! Renew now to avoid interruption.`
+        ? `Your subscription plan will end in ${salonSubscription.daysRemaining} day${salonSubscription.daysRemaining === 1 ? '' : 's'} (on ${expiresAtFormatted})! Renew now to avoid interruption.`
         : null;
 
     return {
       salonReferralCode: 'SALON001',
       salonReferralLink: 'https://barbar.app/partner-ref/SALON001',
       planType: salonSubscription.planType,
+      planLabel,
       daysRemaining: salonSubscription.daysRemaining,
+      expiresAt,
+      expiresAtFormatted,
       isExpired,
       showExpiryWarning,
       warningMessage,

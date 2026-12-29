@@ -13,6 +13,22 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+fun formatPlanExpiryDate(daysRemaining: Int): String {
+    if (daysRemaining <= 0) return "Expired"
+    val cal = Calendar.getInstance()
+    cal.add(Calendar.DAY_OF_YEAR, daysRemaining)
+    return SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(cal.time)
+}
+
+fun formatPlanLabel(planType: String): String = when (planType) {
+    "YEARLY" -> "Yearly Plan (30% OFF)"
+    "MONTHLY" -> "Monthly Plan"
+    else -> "1-Month Free Trial"
+}
 
 data class LocalNotificationEvent(
     val channelId: String,
@@ -864,11 +880,12 @@ class BarbarViewModel : ViewModel() {
 
     fun renewSalonSubscription(planCycle: String) {
         val days = if (planCycle == "YEARLY") 365 else 30
+        val expDate = formatPlanExpiryDate(days)
         _uiState.update {
             it.copy(
                 salonPlanType = planCycle,
                 salonDaysRemaining = days,
-                snackbarMessage = "Subscription renewed ($planCycle • $days days). All salon features unlocked!"
+                snackbarMessage = "Subscription renewed (${formatPlanLabel(planCycle)} • Expires $expDate). All salon features unlocked!"
             )
         }
     }

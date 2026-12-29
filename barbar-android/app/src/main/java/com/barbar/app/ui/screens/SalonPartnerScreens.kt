@@ -21,6 +21,71 @@ import com.barbar.app.data.model.BookingDto
 import com.barbar.app.ui.theme.*
 import com.barbar.app.viewmodel.BarbarUiState
 import com.barbar.app.viewmodel.BarbarViewModel
+import com.barbar.app.viewmodel.formatPlanExpiryDate
+import com.barbar.app.viewmodel.formatPlanLabel
+
+@Composable
+private fun SalonPlanExpiryBanner(state: BarbarUiState) {
+    val planLabel = formatPlanLabel(state.salonPlanType)
+    val expiresOn = formatPlanExpiryDate(state.salonDaysRemaining)
+    val isExpired = state.salonDaysRemaining <= 0
+    val isWarning = state.salonDaysRemaining in 1..5
+    val bgColor = when {
+        isExpired -> Color(0xFFFEE2E2)
+        isWarning -> Color(0xFFFEF3C7)
+        else -> BarbarSkyBlue
+    }
+    val primaryText = when {
+        isExpired -> Color(0xFF991B1B)
+        isWarning -> Color(0xFF92400E)
+        else -> Color.White
+    }
+    val secondaryText = when {
+        isExpired -> Color(0xFFB91C1C)
+        isWarning -> Color(0xFFB45309)
+        else -> Color(0xFFFDE68A)
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = bgColor),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isExpired) "SUBSCRIPTION EXPIRED" else "CURRENT PLAN • $planLabel",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = secondaryText
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (isExpired) "Plan expired — Renew to unlock" else "Expires on $expiresOn",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = primaryText
+                )
+            }
+            Surface(
+                color = if (isExpired) Color(0xFFDC2626) else if (isWarning) Color(0xFFD97706) else Color(0xFFF59E0B),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = if (isExpired) "0d left" else "${state.salonDaysRemaining}d left",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun SalonDashboardScreen(
@@ -55,6 +120,10 @@ fun SalonDashboardScreen(
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout", tint = BarbarBlack)
                 }
             }
+        }
+
+        item {
+            SalonPlanExpiryBanner(state)
         }
 
         item {
@@ -299,6 +368,10 @@ fun SalonStoreScreen(state: BarbarUiState, viewModel: BarbarViewModel) {
             ) {
                 Text(if (tab == "PRODUCTS") "+ Add Product" else "+ Add Service", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
+        }
+
+        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            SalonPlanExpiryBanner(state)
         }
 
         TabRow(selectedTabIndex = if (tab == "PRODUCTS") 0 else 1, containerColor = BarbarSurface, contentColor = BarbarSkyBlue) {

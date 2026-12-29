@@ -445,7 +445,7 @@ apiRouter.patch('/partner/bookings/:id/status', requireActiveSalonSubscription, 
 });
 
 apiRouter.get('/partner/store', (_req, res) => {
-  res.json({ success: true, ...store.getPartnerStore() });
+  res.json({ success: true, ...store.getPartnerStore(), subscription: store.getPartnerBillingSummary() });
 });
 
 apiRouter.post('/partner/store/products', requireActiveSalonSubscription, (req, res) => {
