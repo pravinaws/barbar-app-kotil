@@ -96,6 +96,12 @@ interface BarbarApiService {
         @Body body: Map<String, String>
     ): SimpleResponse
 
+    @POST("partner/bookings/{id}/verify-otp")
+    suspend fun verifyPartnerBookingOtp(
+        @Path("id") id: Long,
+        @Body body: Map<String, String>
+    ): SimpleResponse
+
     @POST("partner/store/products")
     suspend fun addPartnerProduct(@Body body: Map<String, Any>): SimpleResponse
 
@@ -115,7 +121,7 @@ interface BarbarApiService {
     suspend fun claimReferral(): SimpleResponse
 
     @POST("bookings/{id}/selfie")
-    suspend fun uploadHaircutSelfie(@Path("id") id: Long, @Body body: Map<String, String>): SimpleResponse
+    suspend fun uploadHaircutSelfie(@Path("id") id: Long, @Body body: Map<String, @JvmSuppressWildcards Any>): SimpleResponse
 
     @PUT("partner/profile")
     suspend fun updateSalonProfile(@Body body: Map<String, Any>): SimpleResponse
@@ -125,6 +131,21 @@ interface BarbarApiService {
 
     @POST("partner/memberships")
     suspend fun addPartnerMembership(@Body body: Map<String, Any>): SimpleResponse
+
+    @GET("partner/billing")
+    suspend fun getPartnerBilling(): Map<String, Any>
+
+    @POST("partner/billing/autopay/setup")
+    suspend fun setupPartnerAutoPay(@Body body: Map<String, String>): SimpleResponse
+
+    @POST("partner/billing/pay-now")
+    suspend fun payPartnerBilling(@Body body: Map<String, String>): SimpleResponse
+
+    @POST("payments/razorpay/order")
+    suspend fun createRazorpayOrder(@Body body: Map<String, Any>): Map<String, Any>
+
+    @POST("payments/razorpay/verify")
+    suspend fun verifyRazorpayPayment(@Body body: Map<String, String>): SimpleResponse
 
     @POST("salons/{id}/reviews")
     suspend fun rateSalon(@Path("id") id: Long, @Body body: Map<String, Int>): SimpleResponse

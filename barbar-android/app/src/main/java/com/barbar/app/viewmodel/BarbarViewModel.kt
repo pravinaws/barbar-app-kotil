@@ -844,9 +844,9 @@ class BarbarViewModel : ViewModel() {
         )
         viewModelScope.launch {
             runCatching {
-                ApiClient.service.updatePartnerBookingStatus(
+                ApiClient.service.verifyPartnerBookingOtp(
                     bookingId,
-                    mapOf("status" to nextStatus, "otp" to enteredOtp.trim(), "stage" to stage)
+                    mapOf("otp" to enteredOtp.trim(), "stage" to stage)
                 )
             }
         }
@@ -903,7 +903,7 @@ class BarbarViewModel : ViewModel() {
             runCatching {
                 ApiClient.service.uploadHaircutSelfie(
                     bookingId,
-                    mapOf("selfieUrl" to incoming.first(), "customerName" to customerName)
+                    mapOf("selfieUrls" to incoming, "customerName" to customerName)
                 )
             }
         }
@@ -1012,6 +1012,11 @@ class BarbarViewModel : ViewModel() {
                 salonDaysRemaining = days,
                 snackbarMessage = "Subscription renewed (${formatPlanLabel(planCycle)} • Expires $expDate). All salon features unlocked!"
             )
+        }
+        viewModelScope.launch {
+            runCatching {
+                ApiClient.service.payPartnerBilling(mapOf("planCycle" to planCycle))
+            }
         }
     }
 }

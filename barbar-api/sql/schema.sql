@@ -136,10 +136,13 @@ CREATE TABLE IF NOT EXISTS bookings (
   appointment_date DATE NOT NULL,
   slot_time VARCHAR(20) NOT NULL,
   service_otp CHAR(4) NOT NULL,
+  otp_verified TINYINT(1) NOT NULL DEFAULT 0,
+  otp_verified_stage ENUM('BEFORE_SERVICE', 'AFTER_SERVICE') NULL,
   subtotal DECIMAL(10, 2) NOT NULL,
   discount_amount DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
   points_redeemed INT NOT NULL DEFAULT 0,
   haircut_selfie_url VARCHAR(500) NULL,
+  selfie_photos_json JSON NULL,
   selfie_verified TINYINT(1) NOT NULL DEFAULT 0,
   salon_payout_status ENUM('PENDING', 'SETTLED') NOT NULL DEFAULT 'PENDING',
   total_amount DECIMAL(10, 2) NOT NULL,
@@ -304,16 +307,42 @@ CREATE TABLE IF NOT EXISTS salon_daily_tally (
   CONSTRAINT fk_tally_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
--- Salon-to-Salon Partner Referrals & Smart Dynamic Monthly Billing (₹99 Base + 2% Smart Ratio)
+-- Salon-to-Salon Partner Referrals & Smart Dynamic Monthly Billing (₹499 Base + 2% Smart Ratio, 10% OFF/mo)
 CREATE TABLE IF NOT EXISTS salon_partner_referrals (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   referrer_salon_id BIGINT UNSIGNED NOT NULL,
   referred_salon_name VARCHAR(160) NOT NULL,
   referral_code VARCHAR(32) NOT NULL,
   first_booking_completed TINYINT(1) NOT NULL DEFAULT 0,
-  discount_pct_earned INT NOT NULL DEFAULT 15,
+  discount_pct_earned INT NOT NULL DEFAULT 10,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_spr_salon FOREIGN KEY (referrer_salon_id) REFERENCES salons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Salon Active Subscription Plan & Expiry Tracking (1-Mo Free Trial -> Monthly / Yearly 30% OFF)
+CREATE TABLE IF NOT EXISTS salon_subscriptions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  salon_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  plan_type ENUM('FREE_TRIAL', 'MONTHLY', 'YEARLY') NOT NULL DEFAULT 'FREE_TRIAL',
+  started_at DATE NOT NULL,
+  expires_at DATE NOT NULL,
+  is_locked TINYINT(1) NOT NULL DEFAULT 0,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sub_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Customer Uploaded Haircut Photos Displayed on Salon Reviews & Photos Gallery
+CREATE TABLE IF NOT EXISTS salon_customer_photos (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  salon_id BIGINT UNSIGNED NOT NULL,
+  booking_id BIGINT UNSIGNED NULL,
+  booking_code VARCHAR(24) NOT NULL,
+  customer_name VARCHAR(120) NOT NULL,
+  photo_url TEXT NOT NULL,
+  rating TINYINT UNSIGNED NULL,
+  uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_scp_salon (salon_id, uploaded_at DESC),
+  CONSTRAINT fk_scp_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS salon_billing_cycles (
