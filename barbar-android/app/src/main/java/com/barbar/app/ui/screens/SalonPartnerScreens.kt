@@ -297,40 +297,142 @@ fun SalonBookingsScreen(state: BarbarUiState, viewModel: BarbarViewModel) {
 
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list) { b ->
-                Card(border = BorderStroke(1.dp, BarbarBorder), colors = CardDefaults.cardColors(containerColor = BarbarSurface)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${b.bookingCode} • ${b.serviceMode.replace('_', ' ')}", fontWeight = FontWeight.Bold, color = BarbarSkyBlue)
-                            Text(b.bookingStatus, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                val statusBg = when (b.bookingStatus) {
+                    "CONFIRMED", "IN_PROGRESS" -> Color(0xFFECFDF5)
+                    "COMPLETED" -> Color(0xFFFEF3C7)
+                    "CANCELLED" -> Color(0xFFFEF2F2)
+                    else -> Color(0xFFFFFBEB)
+                }
+                val statusFg = when (b.bookingStatus) {
+                    "CONFIRMED", "IN_PROGRESS" -> Color(0xFF047857)
+                    "COMPLETED" -> Color(0xFFB45309)
+                    "CANCELLED" -> BarbarDanger
+                    else -> Color(0xFF92400E)
+                }
+                Card(
+                    border = BorderStroke(1.dp, BarbarBorder),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column {
+                        // Top Header Bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFF8FAFC))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(b.bookingCode, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = BarbarSkyBlue)
+                                Surface(color = BarbarSkyBlueSoft, shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        b.serviceMode.replace('_', ' '),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFB45309),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Surface(color = statusBg, shape = RoundedCornerShape(50)) {
+                                Text(
+                                    b.bookingStatus,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 10.sp,
+                                    color = statusFg,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
-                        Text("${b.appointmentDate} at ${b.slotTime}", fontWeight = FontWeight.Medium)
-                        Text(b.items.joinToString { "${it.serviceName} x${it.quantity}" }, fontSize = 12.sp, color = BarbarTextMuted)
-                        Text("Amount: ₹${b.totalAmount.toInt()} (${b.paymentMode})", fontWeight = FontWeight.Bold)
+                        HorizontalDivider(color = Color(0xFFF1F5F9))
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (b.bookingStatus == "ASSIGNED") {
-                                Button(
-                                    onClick = { viewModel.updatePartnerBookingStatus(b.id, "CONFIRMED") },
-                                    colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Confirm") }
-                                OutlinedButton(
-                                    onClick = { viewModel.updatePartnerBookingStatus(b.id, "CANCELLED") },
-                                    border = BorderStroke(1.dp, BarbarDanger),
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Reject", color = BarbarDanger) }
-                            } else if (b.bookingStatus == "CONFIRMED") {
-                                Button(
-                                    onClick = { otpTarget = b; otpInput = "" },
-                                    colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Verify Customer OTP & Start") }
-                            } else if (b.bookingStatus == "IN_PROGRESS") {
-                                Button(
-                                    onClick = { viewModel.updatePartnerBookingStatus(b.id, "COMPLETED") },
-                                    colors = ButtonDefaults.buttonColors(containerColor = BarbarSuccess),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Mark Completed") }
+                        // Body
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                b.items.joinToString(" + ") { "${it.serviceName}${if (it.quantity > 1) " x${it.quantity}" else ""}" },
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = BarbarBlack
+                            )
+
+                            // Slot / Amount / OTP Grid
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFF8FAFC), RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("SLOT", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = BarbarTextMuted)
+                                    Text(b.slotTime, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BarbarBlack)
+                                    Text(b.appointmentDate, fontSize = 10.sp, color = BarbarTextMuted)
+                                }
+                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("AMOUNT", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = BarbarTextMuted)
+                                    Text("₹${b.totalAmount.toInt()}", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = BarbarSkyBlue)
+                                    Text(b.paymentMode, fontSize = 10.sp, color = BarbarTextMuted)
+                                }
+                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("SERVICE OTP", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = BarbarTextMuted)
+                                    Spacer(Modifier.height(2.dp))
+                                    Surface(
+                                        color = BarbarSkyBlueSoft,
+                                        border = BorderStroke(1.dp, Color(0xFFFCD34D)),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            b.serviceOtp,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = BarbarSkyBlue,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Action Footer
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (b.bookingStatus == "ASSIGNED") {
+                                    Button(
+                                        onClick = { viewModel.updatePartnerBookingStatus(b.id, "CONFIRMED") },
+                                        colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Accept Booking", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                    OutlinedButton(
+                                        onClick = { viewModel.updatePartnerBookingStatus(b.id, "CANCELLED") },
+                                        border = BorderStroke(1.dp, BarbarDanger),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Reject", color = BarbarDanger, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                } else if (b.bookingStatus == "CONFIRMED") {
+                                    Button(
+                                        onClick = { viewModel.uploadHaircutSelfie(b.id) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = Color(0xFFFCD34D), modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Upload Haircut Selfie • Settle ₹${b.totalAmount.toInt()}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                } else if (b.bookingStatus == "IN_PROGRESS") {
+                                    Button(
+                                        onClick = { viewModel.updatePartnerBookingStatus(b.id, "COMPLETED") },
+                                        colors = ButtonDefaults.buttonColors(containerColor = BarbarSuccess),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("Mark Completed", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                }
                             }
                         }
                     }
