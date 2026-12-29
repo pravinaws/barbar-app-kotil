@@ -642,8 +642,34 @@ apiRouter.post('/partner/referrals/activate', (req, res) => {
   res.status(201).json({
     success: true,
     ...result,
-    message: 'Referred salon activated! +15% OFF applied to your monthly partner membership.',
+    message: 'Referred salon activated! Recurring 10% OFF applied every month from Month 2+.',
   });
+});
+
+apiRouter.post('/partner/billing/autopay/setup', (req, res) => {
+  const { method = 'UPI_AUTOPAY', instrumentLabel } = req.body as {
+    method?: 'UPI_AUTOPAY' | 'CREDIT_CARD';
+    instrumentLabel?: string;
+  };
+  if (!instrumentLabel) {
+    res.status(400).json({ success: false, message: 'UPI ID or Credit Card label is required' });
+    return;
+  }
+  const resolvedMethod = method === 'CREDIT_CARD' ? 'CREDIT_CARD' : 'UPI_AUTOPAY';
+  const result = store.setupRazorpayAutoPay(resolvedMethod, instrumentLabel);
+  broadcastEvent('autopay_mandate_updated', result.mandate);
+  res.status(201).json({ success: true, ...result });
+});
+
+apiRouter.post('/partner/billing/pay-now', (req, res) => {
+  const { billingMonth } = req.body as { billingMonth?: string };
+  const result = store.chargeRazorpayAutoPay(billingMonth);
+  if ('error' in result) {
+    res.status(400).json({ success: false, message: result.error });
+    return;
+  }
+  broadcastEvent('membership_paid', result.payment);
+  res.status(201).json({ success: true, ...result });
 });
 
 apiRouter.post('/salons/:id/reviews', (req, res) => {

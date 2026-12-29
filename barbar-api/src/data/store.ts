@@ -132,9 +132,49 @@ let salonIsOpen = true;
 let salonOpeningTime = '09:00 AM';
 let salonClosingTime = '09:00 PM';
 let salonPayoutWallet = 1250;
-let salonActiveMonths = 2; // Month 1 = Free Trial; Month 2+ = ₹99 Base + Smart 2% Ratio
+let salonActiveMonths = 2; // Month 1 = Free Trial; Month 2+ = ₹499 Base + Smart 2% Ratio - 10% recurring referral
 const salonPartnerReferrals: Array<{ id: number; referredSalonName: string; active: boolean; discountPct: number }> = [
-  { id: 1, referredSalonName: 'Royal Scissors — Rohini', active: true, discountPct: 15 },
+  { id: 1, referredSalonName: 'Royal Scissors — Rohini', active: true, discountPct: 10 },
+];
+
+let salonAutoPayMandate: {
+  subscriptionId: string;
+  method: 'UPI_AUTOPAY' | 'CREDIT_CARD';
+  instrumentLabel: string;
+  status: 'ACTIVE' | 'PAUSED';
+} | null = {
+  subscriptionId: 'sub_Rzp9K2mL8x41',
+  method: 'UPI_AUTOPAY',
+  instrumentLabel: 'rajeshsalon@okaxis',
+  status: 'ACTIVE',
+};
+
+const salonMembershipPayments: Array<{
+  id: number;
+  billingMonth: string;
+  transactionId: string;
+  subscriptionId: string;
+  method: 'UPI_AUTOPAY' | 'CREDIT_CARD';
+  instrumentLabel: string;
+  grossAmount: number;
+  referralDiscountAmt: number;
+  amountPaid: number;
+  status: 'PAID';
+  paidAt: string;
+}> = [
+  {
+    id: 1001,
+    billingMonth: '2026-11',
+    transactionId: 'pay_Rzp8N4vQ912A',
+    subscriptionId: 'sub_Rzp9K2mL8x41',
+    method: 'UPI_AUTOPAY',
+    instrumentLabel: 'rajeshsalon@okaxis',
+    grossAmount: 499,
+    referralDiscountAmt: 50,
+    amountPaid: 449,
+    status: 'PAID',
+    paidAt: '2026-11-30 09:00 AM',
+  },
 ];
 
 const salonSlotSchedules: SlotSchedule[] = [
@@ -1077,14 +1117,14 @@ export const store = {
     return plan;
   },
 
-  // --- SALON PARTNER SMART BILLING (₹99 BASE + 2% SMART RATIO) & SALON-TO-SALON REFERRAL ---
+  // --- SALON PARTNER SMART BILLING (₹499 BASE + 2% RATIO, 10% RECURRING REFERRAL, RAZORPAY AUTOPAY) ---
   getPartnerBillingSummary(monthNumber?: number) {
     const activeMonth = monthNumber ?? salonActiveMonths;
-    const baseFee = 99;
+    const baseFee = 499;
     const servicesCount = services.length;
     const bookingsCount = bookings.filter((b) => b.bookingStatus !== 'CANCELLED').length;
 
-    // Smart ratio: first 5 services & first 10 bookings included in basic ₹99.
+    // Smart ratio: first 5 services & first 10 bookings included in basic ₹499.
     // +2% on basic for every 5 extra services, +2% on basic for every 10 extra bookings (capped at +100%).
     const extraServiceUnits = Math.max(0, Math.floor((servicesCount - 5) / 5));
     const extraBookingUnits = Math.max(0, Math.floor((bookingsCount - 10) / 10));
@@ -1095,10 +1135,11 @@ export const store = {
     const isTrialFree = activeMonth <= 1;
     const grossFee = isTrialFree ? 0 : Math.round(baseFee * (1 + totalGrowthPct / 100));
 
+    // Recurring 10% OFF each month from Month 2+ per active referred salon (max 50% OFF)
     const activeReferrals = salonPartnerReferrals.filter((r) => r.active);
-    const referralDiscountPct = Math.min(60, activeReferrals.reduce((s, r) => s + r.discountPct, 0));
+    const referralDiscountPct = isTrialFree ? 0 : Math.min(50, activeReferrals.length * 10);
     const referralDiscountAmount = isTrialFree ? 0 : Math.round((grossFee * referralDiscountPct) / 100);
-    const finalPayable = isTrialFree ? 0 : Math.max(29, grossFee - referralDiscountAmount);
+    const finalPayable = isTrialFree ? 0 : Math.max(99, grossFee - referralDiscountAmount);
 
     return {
       salonReferralCode: 'SALON001',
@@ -1117,6 +1158,8 @@ export const store = {
       referralDiscountAmount,
       finalPayable,
       referrals: salonPartnerReferrals,
+      autoPayMandate: salonAutoPayMandate,
+      paymentHistory: salonMembershipPayments,
     };
   },
 
@@ -1125,10 +1168,42 @@ export const store = {
       id: ++nextId,
       referredSalonName: referredSalonName || `Partner Salon #${salonPartnerReferrals.length + 1}`,
       active: true,
-      discountPct: 15,
+      discountPct: 10,
     };
     salonPartnerReferrals.unshift(rec);
     return { referral: rec, billing: this.getPartnerBillingSummary() };
+  },
+
+  setupRazorpayAutoPay(method: 'UPI_AUTOPAY' | 'CREDIT_CARD', instrumentLabel: string) {
+    salonAutoPayMandate = {
+      subscriptionId: `sub_Rzp${Date.now().toString(36).toUpperCase().slice(-8)}`,
+      method,
+      instrumentLabel,
+      status: 'ACTIVE',
+    };
+    return { mandate: salonAutoPayMandate, billing: this.getPartnerBillingSummary() };
+  },
+
+  chargeRazorpayAutoPay(billingMonth?: string) {
+    const summary = this.getPartnerBillingSummary(Math.max(2, salonActiveMonths));
+    if (!salonAutoPayMandate) {
+      return { error: 'Please enable Razorpay UPI AutoPay or Credit Card subscription first' };
+    }
+    const payment = {
+      id: ++nextId,
+      billingMonth: billingMonth || new Date().toISOString().slice(0, 7),
+      transactionId: `pay_Rzp${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+      subscriptionId: salonAutoPayMandate.subscriptionId,
+      method: salonAutoPayMandate.method,
+      instrumentLabel: salonAutoPayMandate.instrumentLabel,
+      grossAmount: summary.grossFee,
+      referralDiscountAmt: summary.referralDiscountAmount,
+      amountPaid: summary.finalPayable,
+      status: 'PAID' as const,
+      paidAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+    };
+    salonMembershipPayments.unshift(payment);
+    return { payment, billing: this.getPartnerBillingSummary() };
   },
 
   rateSalon(salonId: number, rating: number): Salon | null {

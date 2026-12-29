@@ -161,7 +161,15 @@
       salonPayoutWallet: 1250,
       salonActiveMonth: 2,
       salonPartnerReferrals: [
-        { id: 1, name: 'Royal Scissors — Rohini', active: true, disc: 15 }
+        { id: 1, name: 'Royal Scissors — Rohini', active: true, disc: 10 }
+      ],
+      razorpayMethod: 'UPI_AUTOPAY', // UPI_AUTOPAY | CREDIT_CARD
+      razorpayUpiId: 'rajeshsalon@okaxis',
+      razorpayCardLabel: 'VISA •••• 4242',
+      razorpaySubId: 'sub_Rzp9K2mL8x41',
+      razorpayActive: true,
+      salonMembershipHistory: [
+        { id: 1001, month: '2026-11', txnId: 'pay_Rzp8N4vQ912A', method: 'UPI AutoPay', instrument: 'rajeshsalon@okaxis', amount: 449, disc: 50, date: '30 Nov 2026' }
       ],
       salonSettings: { autoAccept: false, reminders: true, pushAlerts: true },
       membershipPlans: [
@@ -570,7 +578,7 @@
     }
 
     function calcSalonBilling() {
-      const base = 99;
+      const base = 499;
       const svcCount = state.services.length;
       const bkCount = state.bookings.filter(b => b.status !== 'CANCELLED').length + state.dailyTally.length;
       const extraSvcUnits = Math.max(0, Math.floor((svcCount - 5) / 5));
@@ -581,18 +589,52 @@
       const isTrial = state.salonActiveMonth <= 1;
       const gross = isTrial ? 0 : Math.round(base * (1 + growthPct / 100));
       const activeRefs = state.salonPartnerReferrals.filter(r => r.active);
-      const refDiscPct = Math.min(60, activeRefs.reduce((s, r) => s + r.disc, 0));
+      const refDiscPct = isTrial ? 0 : Math.min(50, activeRefs.length * 10);
       const refDiscAmt = isTrial ? 0 : Math.round((gross * refDiscPct) / 100);
-      const net = isTrial ? 0 : Math.max(29, gross - refDiscAmt);
+      const net = isTrial ? 0 : Math.max(99, gross - refDiscAmt);
       return { base, svcCount, bkCount, svcPct, bkPct, growthPct, isTrial, gross, activeRefs, refDiscPct, refDiscAmt, net };
     }
 
     function referSalonJoined() {
       const names = ['Crown Cuts — Saket', 'Urban Fade — Noida', 'Classic Trim — Gurugram', 'Style Lounge — CP'];
       const name = names[state.salonPartnerReferrals.length % names.length];
-      state.salonPartnerReferrals.unshift({ id: Date.now(), name, active: true, disc: 15 });
-      showAndroidPush('Salon Referral Active! (+15% OFF)', `${name} completed its first booking. Your monthly fee discount updated!`);
-      showToast(`${name} joined & activated! +15% OFF membership.`);
+      state.salonPartnerReferrals.unshift({ id: Date.now(), name, active: true, disc: 10 });
+      showAndroidPush('Salon Referral Active! (10% OFF/mo)', `${name} activated! You now get recurring 10% OFF every month.`);
+      showToast(`${name} joined & activated! +10% recurring monthly discount.`);
+      render();
+    }
+
+    function saveRazorpayMandate() {
+      if (state.razorpayMethod === 'UPI_AUTOPAY') {
+        state.razorpayUpiId = document.getElementById('rzpUpi')?.value.trim() || state.razorpayUpiId;
+      } else {
+        state.razorpayCardLabel = document.getElementById('rzpCard')?.value.trim() || state.razorpayCardLabel;
+      }
+      state.razorpaySubId = 'sub_Rzp' + String(Date.now()).slice(-6);
+      state.razorpayActive = true;
+      showAndroidPush('Razorpay AutoPay Active', `Subscription ${state.razorpaySubId} linked via ${state.razorpayMethod === 'UPI_AUTOPAY' ? state.razorpayUpiId : state.razorpayCardLabel}.`);
+      showToast(`Razorpay AutoPay Mandate ${state.razorpaySubId} activated!`);
+      render();
+    }
+
+    function runRazorpayAutoDebit() {
+      const b = calcSalonBilling();
+      if (b.isTrial) { showToast('Month 1 is Free Trial — Switch to Month 2+ to test AutoPay!'); return; }
+      const txnId = 'pay_Rzp' + Math.random().toString(36).substring(2, 9).toUpperCase();
+      const methodLabel = state.razorpayMethod === 'UPI_AUTOPAY' ? 'UPI AutoPay' : 'Credit Card AutoPay';
+      const instrument = state.razorpayMethod === 'UPI_AUTOPAY' ? state.razorpayUpiId : state.razorpayCardLabel;
+      state.salonMembershipHistory.unshift({
+        id: Date.now(),
+        month: `2026-12 (M${state.salonActiveMonth})`,
+        txnId,
+        method: methodLabel,
+        instrument,
+        amount: b.net,
+        disc: b.refDiscAmt,
+        date: 'Just now'
+      });
+      showAndroidPush(`Membership Paid ₹${b.net}`, `Razorpay ${methodLabel} • Txn ID: ${txnId}`);
+      showToast(`Paid ₹${b.net} via Razorpay! Txn ID: ${txnId}`);
       render();
     }
 
@@ -1366,7 +1408,7 @@
         const s = state.salons[0];
         const pMenu = [
           [svg.salon, 'Store Profile & Logo', 'partner_profile'],
-          [svg.gift, 'Partner Billing (₹99) & Refer Salon', 'partner_billing'],
+          [svg.gift, 'Partner Billing (₹499) & Razorpay', 'partner_billing'],
           [svg.crown, `Customer Membership Plans (${state.membershipPlans.length})`, 'partner_memberships'],
           [svg.cal, 'Schedule & Time Slots', 'partner_schedule'],
           [svg.gear, 'Salon Settings', 'partner_settings'],
@@ -1437,51 +1479,79 @@
           </div>`;
       } else if (state.screen === 'partner_billing') {
         const b = calcSalonBilling();
-        body.innerHTML = stickyHeader('Partner Billing & Refer', 'partner_profile_hub') + `
+        body.innerHTML = stickyHeader('Partner Billing & AutoPay', 'partner_profile_hub') + `
           <div class="p-4 space-y-4 text-xs">
             <!-- Hero Monthly Fee Card -->
             <div class="rounded-2xl sky-barber-pattern text-white p-4 space-y-2 shadow-md">
               <div class="flex items-center justify-between">
-                <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-200">${b.isTrial ? 'Month 1 • Free Trial' : `Month ${state.salonActiveMonth} • Active Billing`}</span>
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-200">${b.isTrial ? 'Month 1 • Free Trial' : `Month ${state.salonActiveMonth} • Razorpay AutoPay`}</span>
                 <button onclick="state.salonActiveMonth = state.salonActiveMonth === 1 ? 2 : 1; render()" class="px-2 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer">
                   Switch Month ${state.salonActiveMonth === 1 ? '2+' : '1 (Free)'}
                 </button>
               </div>
               <div class="text-3xl font-extrabold">${b.isTrial ? '₹0 FREE' : `₹${b.net} / mo`}</div>
-              <div class="text-amber-50/90">Base ₹99 + 2% per 5 extra services &amp; 10 extra bookings (Smart Ratio)</div>
+              <div class="text-amber-50/90">Base ₹499 + 2% growth ratio • Recurring 10% OFF per active salon referral</div>
             </div>
 
             <!-- Transparent Smart Ratio Breakdown -->
             <div class="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-1.5">
-              <div class="font-bold text-[#111111] mb-1">Smart Monthly Calculation</div>
-              <div class="flex justify-between"><span>Basic Salon Plan (after Month 1)</span><span class="font-bold">₹${b.base}</span></div>
+              <div class="font-bold text-[#111111] mb-1">Monthly Membership Calculation</div>
+              <div class="flex justify-between"><span>Basic Salon Plan (Month 2+)</span><span class="font-bold">₹${b.base}</span></div>
               <div class="flex justify-between text-gray-600"><span>Services (${b.svcCount} listed • +2% / 5 extra)</span><span>+${b.svcPct}%</span></div>
               <div class="flex justify-between text-gray-600"><span>Bookings &amp; Tally (${b.bkCount} • +2% / 10 extra)</span><span>+${b.bkPct}%</span></div>
-              <div class="flex justify-between font-semibold pt-1 border-t border-gray-200"><span>Gross Monthly Fee</span><span>₹${b.gross}</span></div>
-              <div class="flex justify-between text-green-700 font-bold"><span>Salon Referral Discount (${b.activeRefs.length} active • -${b.refDiscPct}%)</span><span>-₹${b.refDiscAmt}</span></div>
-              <div class="flex justify-between text-sm font-extrabold pt-1 border-t border-gray-200"><span>Final Payable</span><span class="text-[#0F172A]">₹${b.net}</span></div>
+              <div class="flex justify-between font-semibold pt-1 border-t border-gray-200"><span>Gross Monthly Total</span><span>₹${b.gross}</span></div>
+              <div class="flex justify-between text-green-700 font-bold"><span>Recurring Referral Discount (${b.activeRefs.length} × 10% = -${b.refDiscPct}%)</span><span>-₹${b.refDiscAmt}</span></div>
+              <div class="flex justify-between text-sm font-extrabold pt-1 border-t border-gray-200"><span>AutoPay Total Payable</span><span class="text-[#0F172A]">₹${b.net}</span></div>
             </div>
 
-            <!-- Refer Another Salon Owner -->
+            <!-- Razorpay AutoPay Subscription (UPI AutoPay or Credit Card) -->
+            <div class="p-3.5 rounded-2xl bg-white border border-gray-200 space-y-2.5 shadow-sm">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#0F172A]">Razorpay AutoPay Subscription</span>
+                <span class="px-2 py-0.5 rounded bg-green-50 text-green-700 font-bold text-[10px]">${state.razorpayActive ? 'ACTIVE' : 'SETUP'}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="state.razorpayMethod='UPI_AUTOPAY'; render()" class="py-2 rounded-xl border font-bold cursor-pointer ${state.razorpayMethod==='UPI_AUTOPAY' ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white border-gray-200 text-gray-600'}">UPI AutoPay</button>
+                <button onclick="state.razorpayMethod='CREDIT_CARD'; render()" class="py-2 rounded-xl border font-bold cursor-pointer ${state.razorpayMethod==='CREDIT_CARD' ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white border-gray-200 text-gray-600'}">Credit Card</button>
+              </div>
+              ${state.razorpayMethod === 'UPI_AUTOPAY'
+                ? `<input id="rzpUpi" value="${state.razorpayUpiId}" placeholder="Enter UPI ID (e.g. salon@okaxis)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2" />`
+                : `<input id="rzpCard" value="${state.razorpayCardLabel}" placeholder="Credit Card (e.g. VISA •••• 4242)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2" />`}
+              <div class="text-[11px] text-gray-500 font-mono">Mandate ID: ${state.razorpaySubId}</div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="saveRazorpayMandate()" class="py-2.5 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-bold cursor-pointer">Save Mandate</button>
+                <button onclick="runRazorpayAutoDebit()" class="py-2.5 rounded-xl bg-[#0F172A] text-white font-bold cursor-pointer">Auto-Pay ₹${b.net}</button>
+              </div>
+            </div>
+
+            <!-- Membership Payment History (with Razorpay Transaction IDs) -->
+            <div class="space-y-2">
+              <div class="font-bold text-sm text-[#111111]">Membership Payment History (${state.salonMembershipHistory.length})</div>
+              ${state.salonMembershipHistory.map(p => `
+                <div class="p-3 rounded-xl border border-gray-200 bg-white space-y-1">
+                  <div class="flex justify-between items-center">
+                    <span class="font-bold text-[#0F172A]">${p.month} • ₹${p.amount}</span>
+                    <span class="px-1.5 py-0.5 rounded bg-green-50 text-green-700 font-bold text-[10px]">PAID</span>
+                  </div>
+                  <div class="text-gray-600">${p.method} (${p.instrument}) ${p.disc ? `• Saved ₹${p.disc}` : ''}</div>
+                  <div class="flex justify-between text-[11px] text-gray-500 font-mono pt-0.5">
+                    <span>Txn ID: <strong class="text-[#B45309]">${p.txnId}</strong></span>
+                    <span>${p.date}</span>
+                  </div>
+                </div>`).join('')}
+            </div>
+
+            <!-- Refer Another Salon Owner (10% Recurring Monthly Discount) -->
             <div class="p-3.5 rounded-2xl sky-soft-pattern border border-[#FDE68A] space-y-2.5">
               <div class="font-bold text-sm text-[#0F172A]">Refer Another Salon Owner 🤝</div>
-              <div class="text-gray-600 leading-relaxed">Earn <strong>15% OFF</strong> your monthly membership (up to 60% OFF) for every salon that joins via your link and completes its first booking!</div>
+              <div class="text-gray-600 leading-relaxed">Earn <strong>10% OFF every month</strong> (from Month 2+, up to 50% OFF) for each active referred salon!</div>
               <div class="flex items-center gap-2 p-2 pl-3 rounded-xl bg-white border border-gray-300">
                 <span class="font-mono text-[#B45309] truncate flex-1">https://barbar.app/partner-ref/SALON001</span>
                 <button onclick="showToast('Partner referral link copied!')" class="px-2.5 py-1 rounded-lg bg-[#FEF3C7] text-[#0F172A] font-bold cursor-pointer">Copy</button>
               </div>
               <button onclick="referSalonJoined()" class="w-full py-2.5 rounded-xl bg-[#0F172A] text-white font-bold cursor-pointer">
-                + Simulate Referred Salon Active (+15% OFF)
+                + Simulate Referred Salon Active (10% OFF/mo)
               </button>
-            </div>
-
-            <div class="space-y-1.5">
-              <div class="font-bold text-gray-700">Referred Salons (${state.salonPartnerReferrals.length})</div>
-              ${state.salonPartnerReferrals.map(r => `
-                <div class="p-2.5 rounded-xl border border-gray-200 flex items-center justify-between">
-                  <span class="font-semibold">${r.name}</span>
-                  <span class="px-2 py-0.5 rounded bg-green-50 text-green-700 font-bold">Active • -${r.disc}%</span>
-                </div>`).join('')}
             </div>
           </div>`;
       } else if (state.screen === 'partner_memberships') {

@@ -840,18 +840,18 @@ class BarbarViewModel : ViewModel() {
     }
 
     /**
-     * Smart Salon Partner Billing Formula:
+     * Smart Salon Partner Billing Formula (Razorpay AutoPay Subscription):
      * Month 1 = Free Trial (₹0).
-     * Month 2+ = ₹99 Base + 2% per 5 extra services (beyond 5) + 2% per 10 extra bookings (beyond 10),
-     * minus 15% per active referred salon (max 60% off).
+     * Month 2+ = ₹499 Base + 2% per 5 extra services (beyond 5) + 2% per 10 extra bookings (beyond 10),
+     * minus 10% recurring discount each month per active referred salon (max 50% off).
      */
     fun computeSalonMonthlyFee(activeMonth: Int, activeReferredSalons: Int): Int {
         if (activeMonth <= 1) return 0
         val extraSvcUnits = ((_uiState.value.atSalonServices.size - 5).coerceAtLeast(0)) / 5
         val extraBookingUnits = ((_uiState.value.partnerBookings.size - 10).coerceAtLeast(0)) / 10
         val growthPct = ((extraSvcUnits + extraBookingUnits) * 2).coerceAtMost(100)
-        val gross = kotlin.math.round(99.0 * (1.0 + growthPct / 100.0)).toInt()
-        val refDiscPct = (activeReferredSalons * 15).coerceAtMost(60)
-        return (gross - kotlin.math.round(gross * refDiscPct / 100.0).toInt()).coerceAtLeast(29)
+        val gross = kotlin.math.round(499.0 * (1.0 + growthPct / 100.0)).toInt()
+        val refDiscPct = (activeReferredSalons * 10).coerceAtMost(50)
+        return (gross - kotlin.math.round(gross * refDiscPct / 100.0).toInt()).coerceAtLeast(99)
     }
 }

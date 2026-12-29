@@ -320,13 +320,28 @@ CREATE TABLE IF NOT EXISTS salon_billing_cycles (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   salon_id BIGINT UNSIGNED NOT NULL,
   billing_month CHAR(7) NOT NULL, -- YYYY-MM
-  base_fee DECIMAL(10, 2) NOT NULL DEFAULT 99.00,
+  base_fee DECIMAL(10, 2) NOT NULL DEFAULT 499.00,
   services_count INT NOT NULL DEFAULT 0,
   bookings_count INT NOT NULL DEFAULT 0,
   growth_pct INT NOT NULL DEFAULT 0,
   referral_discount_pct INT NOT NULL DEFAULT 0,
   final_payable DECIMAL(10, 2) NOT NULL,
+  razorpay_subscription_id VARCHAR(80) NULL,
+  razorpay_payment_id VARCHAR(80) NULL,
+  payment_method ENUM('UPI_AUTOPAY', 'CREDIT_CARD') NULL,
   status ENUM('TRIAL_FREE', 'DUE', 'PAID') NOT NULL DEFAULT 'TRIAL_FREE',
+  paid_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_sbc_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS salon_autopay_mandates (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  salon_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  razorpay_subscription_id VARCHAR(80) NOT NULL,
+  method ENUM('UPI_AUTOPAY', 'CREDIT_CARD') NOT NULL,
+  instrument_label VARCHAR(120) NOT NULL, -- e.g. rajeshsalon@okaxis or VISA •••• 4242
+  status ENUM('ACTIVE', 'PAUSED', 'CANCELLED') NOT NULL DEFAULT 'ACTIVE',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sam_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
