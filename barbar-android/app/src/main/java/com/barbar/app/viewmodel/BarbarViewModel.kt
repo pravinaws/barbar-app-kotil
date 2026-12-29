@@ -757,7 +757,48 @@ class BarbarViewModel : ViewModel() {
         viewModelScope.launch { runCatching { ApiClient.service.claimReferral() } }
     }
 
-    fun uploadHaircutSelfie(bookingId: Long) {
+    fun verifyBookingOtp(bookingId: Long, enteredOtp: String, stage: String) {
+        val target = _uiState.value.partnerBookings.find { it.id == bookingId }
+            ?: _uiState.value.bookings.find { it.id == bookingId }
+            ?: return
+        if (enteredOtp.trim() != target.serviceOtp) {
+            _uiState.update { it.copy(snackbarMessage = "Invalid Service OTP. Ask customer for 4-digit OTP.") }
+            return
+        }
+        val nextStatus = if (stage == "AFTER_SERVICE") "COMPLETED" else "IN_PROGRESS"
+        val stageLabel = if (stage == "AFTER_SERVICE") "After Service" else "Before Service"
+        val updateFn: (BookingDto) -> BookingDto = { b ->
+            if (b.id == bookingId) b.copy(
+                otpVerified = true,
+                otpVerifiedStage = stage,
+                bookingStatus = nextStatus
+            ) else b
+        }
+        _uiState.update { state ->
+            state.copy(
+                bookings = state.bookings.map(updateFn),
+                partnerBookings = state.partnerBookings.map(updateFn),
+                snackbarMessage = "OTP verified ($stageLabel)! Status updated to $nextStatus."
+            )
+        }
+        pushNotification(
+            channelId = BarbarNotificationHelper.CHANNEL_ORDERS,
+            serviceMode = target.serviceMode,
+            category = "ORDERS",
+            title = "Service OTP Verified (${target.bookingCode})",
+            body = "Verified $stageLabel • Booking is now $nextStatus."
+        )
+        viewModelScope.launch {
+            runCatching {
+                ApiClient.service.updatePartnerBookingStatus(
+                    bookingId,
+                    PartnerBookingStatusRequest(nextStatus, enteredOtp.trim())
+                )
+            }
+        }
+    }
+
+    fun uploadHaircutSelfie(bookingId: Long, photoUris: List<String> = listOf("haircut_selfie.jpg")) {
         val target = _uiState.value.bookings.find { it.id == bookingId }
             ?: _uiState.value.partnerBookings.find { it.id == bookingId }
             ?: return
@@ -765,14 +806,36 @@ class BarbarViewModel : ViewModel() {
             _uiState.update { it.copy(snackbarMessage = "Salon must accept booking before uploading haircut selfie.") }
             return
         }
+        val incoming = photoUris.ifEmpty { listOf("haircut_selfie.jpg") }
+        val customerName = _uiState.value.user.name.ifBlank { "Verified Customer" }
         _uiState.update { state ->
             val updateFn: (BookingDto) -> BookingDto = { b ->
-                if (b.id == bookingId) b.copy(selfieUploaded = true, salonPayoutStatus = "SETTLED", bookingStatus = "COMPLETED") else b
+                if (b.id == bookingId) b.copy(
+                    selfieUploaded = true,
+                    selfiePhotos = b.selfiePhotos + incoming,
+                    salonPayoutStatus = "SETTLED",
+                    bookingStatus = "COMPLETED"
+                ) else b
+            }
+            val newSalonPhotos = incoming.mapIndexed { idx, uri ->
+                SalonPhotoDto(
+                    id = System.currentTimeMillis() + idx,
+                    url = uri,
+                    customerName = customerName,
+                    bookingCode = target.bookingCode,
+                    rating = 5
+                )
+            }
+            val updatedSalons = state.salons.mapIndexed { idx, s ->
+                if (s.name == target.salonName || (target.salonName == null && idx == 0)) {
+                    s.copy(customerPhotos = newSalonPhotos + s.customerPhotos)
+                } else s
             }
             state.copy(
                 bookings = state.bookings.map(updateFn),
                 partnerBookings = state.partnerBookings.map(updateFn),
-                snackbarMessage = "Haircut selfie verified! 10% BCP discount unlocked & payout sent to salon."
+                salons = updatedSalons,
+                snackbarMessage = "${incoming.size} haircut photo(s) uploaded & added to Salon Reviews & Photos!"
             )
         }
         pushNotification(
@@ -780,9 +843,16 @@ class BarbarViewModel : ViewModel() {
             serviceMode = target.serviceMode,
             category = "ORDERS",
             title = "Haircut Selfie Verified (${target.bookingCode})",
-            body = "10% BCP discount unlocked & payout settled to ${target.salonName ?: "booked salon"}!"
+            body = "${incoming.size} photo(s) published to ${target.salonName ?: "Salon"} gallery & payout settled!"
         )
-        viewModelScope.launch { runCatching { ApiClient.service.uploadHaircutSelfie(bookingId, mapOf("selfieUrl" to "haircut_selfie.jpg")) } }
+        viewModelScope.launch {
+            runCatching {
+                ApiClient.service.uploadHaircutSelfie(
+                    bookingId,
+                    mapOf("selfieUrl" to incoming.first(), "customerName" to customerName)
+                )
+            }
+        }
     }
 
     fun updateSalonStoreProfile(name: String, ownerName: String, ownerMobile: String, address: String, city: String, offersHomeVisit: Boolean) {

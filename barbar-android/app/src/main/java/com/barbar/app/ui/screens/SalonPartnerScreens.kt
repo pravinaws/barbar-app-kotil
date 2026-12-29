@@ -399,6 +399,86 @@ fun SalonBookingsScreen(state: BarbarUiState, viewModel: BarbarViewModel) {
                                 }
                             }
 
+                            // Inline OTP Verification (Before or After Service)
+                            if ((b.bookingStatus == "CONFIRMED" || b.bookingStatus == "IN_PROGRESS") && !b.otpVerified) {
+                                var otpEntry by remember(b.id) { mutableStateOf("") }
+                                var otpStage by remember(b.id) { mutableStateOf("BEFORE_SERVICE") }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFFFFFBEB), RoundedCornerShape(12.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("Verify Customer Service OTP (Before or After Service)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = BarbarSkyBlue)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = otpStage == "BEFORE_SERVICE",
+                                            onClick = { otpStage = "BEFORE_SERVICE" },
+                                            label = { Text("Before Service", fontSize = 11.sp) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        FilterChip(
+                                            selected = otpStage == "AFTER_SERVICE",
+                                            onClick = { otpStage = "AFTER_SERVICE" },
+                                            label = { Text("After Service", fontSize = 11.sp) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = otpEntry,
+                                            onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) otpEntry = it },
+                                            placeholder = { Text("4-digit OTP (${b.serviceOtp})", fontSize = 12.sp) },
+                                            singleLine = true,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedContainerColor = Color.White,
+                                                unfocusedContainerColor = Color.White
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Button(
+                                            onClick = { viewModel.verifyBookingOtp(b.id, otpEntry, otpStage) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) { Text("Verify", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                    }
+                                }
+                            } else if (b.otpVerified) {
+                                Surface(
+                                    color = Color(0xFFECFDF5),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "✓ OTP Verified (${if (b.otpVerifiedStage == "AFTER_SERVICE") "After Service" else "Before Service"})",
+                                        color = Color(0xFF047857),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+
+                            if (b.selfiePhotos.isNotEmpty()) {
+                                Surface(
+                                    color = BarbarSkyBlueSoft,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "📸 ${b.selfiePhotos.size} Customer Haircut Photo(s) uploaded • Live in Salon Reviews & Photos",
+                                        color = Color(0xFFB45309),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+
                             // Action Footer
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (b.bookingStatus == "ASSIGNED") {
@@ -414,17 +494,6 @@ fun SalonBookingsScreen(state: BarbarUiState, viewModel: BarbarViewModel) {
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f)
                                     ) { Text("Reject", color = BarbarDanger, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                                } else if (b.bookingStatus == "CONFIRMED") {
-                                    Button(
-                                        onClick = { viewModel.uploadHaircutSelfie(b.id) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = Color(0xFFFCD34D), modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Upload Haircut Selfie • Settle ₹${b.totalAmount.toInt()}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
                                 } else if (b.bookingStatus == "IN_PROGRESS") {
                                     Button(
                                         onClick = { viewModel.updatePartnerBookingStatus(b.id, "COMPLETED") },

@@ -107,6 +107,15 @@ export interface ServiceItem {
   serviceMode: 'AT_HOME' | 'AT_SALON' | 'BOTH';
 }
 
+export interface SalonCustomerPhoto {
+  id: number;
+  url: string;
+  customerName: string;
+  bookingCode: string;
+  rating?: number;
+  uploadedAt: string;
+}
+
 export interface Salon {
   id: number;
   zoneId: number;
@@ -125,6 +134,7 @@ export interface Salon {
   openingTime: string;
   closingTime: string;
   distanceKm?: number;
+  customerPhotos?: SalonCustomerPhoto[];
 }
 
 export interface BookingItem {
@@ -145,11 +155,14 @@ export interface Booking {
   appointmentDate: string;
   slotTime: string;
   serviceOtp: string;
+  otpVerified?: boolean;
+  otpVerifiedStage?: 'BEFORE_SERVICE' | 'AFTER_SERVICE' | null;
   subtotal: number;
   discountAmount: number;
   pointsRedeemed: number;
   selfieUploaded?: boolean;
   selfieUrl?: string | null;
+  selfiePhotos?: string[];
   salonPayoutStatus?: 'PENDING' | 'SETTLED';
   totalAmount: number;
   paymentMode: 'ONLINE' | 'CASH';

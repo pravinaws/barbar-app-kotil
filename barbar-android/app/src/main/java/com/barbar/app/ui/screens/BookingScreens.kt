@@ -1,5 +1,7 @@
 package com.barbar.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -354,8 +356,20 @@ fun CartScreen(
 fun BookingsScreen(
     state: BarbarUiState,
     onBack: () -> Unit,
-    onCancelBooking: (Long) -> Unit = {}
+    onCancelBooking: (Long) -> Unit = {},
+    onUploadSelfiePhotos: (Long, List<String>) -> Unit = { _, _ -> }
 ) {
+    var pendingPhotoBookingId by remember { mutableStateOf<Long?>(null) }
+    val multiPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        val bookingId = pendingPhotoBookingId
+        if (bookingId != null && uris.isNotEmpty()) {
+            onUploadSelfiePhotos(bookingId, uris.map { it.toString() })
+        }
+        pendingPhotoBookingId = null
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -377,8 +391,12 @@ fun BookingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(state.bookings) { b ->
-                    Card(border = BorderStroke(1.dp, BarbarBorder), colors = CardDefaults.cardColors(containerColor = BarbarSurface)) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+                    Card(
+                        border = BorderStroke(1.dp, BarbarBorder),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = BarbarSurface)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(b.bookingCode, fontWeight = FontWeight.Bold, color = BarbarSkyBlue)
                                 Text(
@@ -388,18 +406,59 @@ fun BookingsScreen(
                                     fontSize = 12.sp
                                 )
                             }
-                            Spacer(Modifier.height(4.dp))
                             Text("${b.serviceMode.replace('_', ' ')} • ${b.appointmentDate} at ${b.slotTime}", fontWeight = FontWeight.Medium)
                             Text(b.salonName ?: b.addressSnapshot, fontSize = 12.sp, color = BarbarTextMuted)
-                            Spacer(Modifier.height(8.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("Total: ₹${b.totalAmount.toInt()} (${b.paymentMode})", fontWeight = FontWeight.Bold)
                                 Surface(color = BarbarSkyBlueSoft, shape = RoundedCornerShape(6.dp)) {
-                                    Text("Service OTP: ${b.serviceOtp}", color = BarbarSkyBlue, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                                    Text(
+                                        text = if (b.otpVerified) "OTP: ${b.serviceOtp} ✓" else "Service OTP: ${b.serviceOtp}",
+                                        color = BarbarSkyBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (b.otpVerified) {
+                                Text(
+                                    text = "✓ OTP Verified (${if (b.otpVerifiedStage == "AFTER_SERVICE") "After Service" else "Before Service"})",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BarbarSuccess
+                                )
+                            }
+                            if (b.selfiePhotos.isNotEmpty()) {
+                                Surface(color = Color(0xFFECFDF5), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = "✓ ${b.selfiePhotos.size} Haircut Photo(s) Uploaded • Live on Salon Reviews & Photos",
+                                        color = Color(0xFF047857),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            if (b.bookingStatus != "ASSIGNED" && b.bookingStatus != "CANCELLED") {
+                                Button(
+                                    onClick = {
+                                        pendingPhotoBookingId = b.id
+                                        multiPhotoPicker.launch("image/*")
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = BarbarSkyBlue),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = Color(0xFFFCD34D), modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (b.selfiePhotos.isEmpty()) "Upload Haircut Selfie / Photos (Multiple)" else "+ Upload More Haircut Photos",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                             if (b.bookingStatus != "CANCELLED" && b.bookingStatus != "COMPLETED") {
-                                Spacer(Modifier.height(10.dp))
                                 OutlinedButton(
                                     onClick = { onCancelBooking(b.id) },
                                     border = BorderStroke(1.dp, BarbarDanger.copy(alpha = 0.5f)),

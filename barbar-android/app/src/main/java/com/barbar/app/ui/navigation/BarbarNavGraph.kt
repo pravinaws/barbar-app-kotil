@@ -255,7 +255,8 @@ fun BarbarApp(viewModel: BarbarViewModel) {
                     BookingsScreen(
                         state = state,
                         onBack = { navController.popBackStack() },
-                        onCancelBooking = { viewModel.cancelBooking(it) }
+                        onCancelBooking = { viewModel.cancelBooking(it) },
+                        onUploadSelfiePhotos = { id, uris -> viewModel.uploadHaircutSelfie(id, uris) }
                     )
                 }
 

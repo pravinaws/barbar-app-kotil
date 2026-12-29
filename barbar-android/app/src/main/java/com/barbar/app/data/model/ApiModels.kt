@@ -120,6 +120,14 @@ data class ServiceDto(
 )
 data class ServicesResponse(val success: Boolean, val services: List<ServiceDto> = emptyList())
 
+data class SalonPhotoDto(
+    val id: Long,
+    val url: String,
+    val customerName: String,
+    val bookingCode: String,
+    val rating: Int = 5
+)
+
 data class SalonDto(
     val id: Long,
     val zoneId: Long,
@@ -135,7 +143,8 @@ data class SalonDto(
     val ownerName: String = "Rajesh Sharma",
     val ownerMobile: String = "9811022334",
     val logoText: String = "BS",
-    val offersHomeVisit: Boolean = true
+    val offersHomeVisit: Boolean = true,
+    val customerPhotos: List<SalonPhotoDto> = emptyList()
 )
 data class SalonsResponse(val success: Boolean, val salons: List<SalonDto> = emptyList())
 data class SlotsResponse(val success: Boolean, val slots: List<String> = emptyList())
@@ -176,10 +185,13 @@ data class BookingDto(
     val appointmentDate: String,
     val slotTime: String,
     val serviceOtp: String,
+    val otpVerified: Boolean = false,
+    val otpVerifiedStage: String? = null, // BEFORE_SERVICE | AFTER_SERVICE
     val totalAmount: Double,
     val discountAmount: Double = 0.0,
     val pointsRedeemed: Int = 0,
     val selfieUploaded: Boolean = false,
+    val selfiePhotos: List<String> = emptyList(),
     val salonPayoutStatus: String = "PENDING",
     val paymentMode: String,
     val bookingStatus: String,

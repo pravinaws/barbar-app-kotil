@@ -434,14 +434,38 @@ apiRouter.get('/partner/dashboard', (_req, res) => {
 
 apiRouter.patch('/partner/bookings/:id/status', requireActiveSalonSubscription, (req, res) => {
   const id = Number(req.params.id);
-  const { status, otp } = req.body as { status: 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'; otp?: string };
-  const result = store.updatePartnerBookingStatus(id, status, otp);
+  const { status, otp, stage } = req.body as {
+    status: 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+    otp?: string;
+    stage?: 'BEFORE_SERVICE' | 'AFTER_SERVICE';
+  };
+  const result = store.updatePartnerBookingStatus(id, status, otp, stage);
   if (result.error) {
     res.status(400).json({ success: false, message: result.error });
     return;
   }
   broadcastEvent('booking_updated', result.booking);
   res.json({ success: true, booking: result.booking });
+});
+
+apiRouter.post('/partner/bookings/:id/verify-otp', requireActiveSalonSubscription, (req, res) => {
+  const id = Number(req.params.id);
+  const { otp = '', stage = 'BEFORE_SERVICE' } = req.body as {
+    otp?: string;
+    stage?: 'BEFORE_SERVICE' | 'AFTER_SERVICE';
+  };
+  const resolvedStage = stage === 'AFTER_SERVICE' ? 'AFTER_SERVICE' : 'BEFORE_SERVICE';
+  const result = store.verifyBookingOtp(id, String(otp), resolvedStage);
+  if (result.error) {
+    res.status(400).json({ success: false, message: result.error });
+    return;
+  }
+  broadcastEvent('booking_otp_verified', result.booking);
+  res.json({
+    success: true,
+    booking: result.booking,
+    message: `Booking OTP verified (${resolvedStage === 'AFTER_SERVICE' ? 'After Service' : 'Before Service'})!`,
+  });
 });
 
 apiRouter.get('/partner/store', (_req, res) => {
@@ -598,17 +622,23 @@ apiRouter.post('/referrals/claim', optionalAuth, (req: AuthenticatedRequest, res
 
 apiRouter.post('/bookings/:id/selfie', (req, res) => {
   const id = Number(req.params.id);
-  const { selfieUrl = 'haircut_selfie_verified.jpg' } = req.body as { selfieUrl?: string };
-  const result = store.uploadHaircutSelfie(id, selfieUrl);
+  const {
+    selfieUrl = 'haircut_selfie_verified.jpg',
+    selfieUrls,
+    customerName = 'Verified Customer',
+  } = req.body as { selfieUrl?: string; selfieUrls?: string[]; customerName?: string };
+  const photos = Array.isArray(selfieUrls) && selfieUrls.length > 0 ? selfieUrls : [selfieUrl];
+  const result = store.uploadHaircutSelfie(id, photos, customerName);
   if (result.error) {
     res.status(400).json({ success: false, message: result.error });
     return;
   }
-  broadcastEvent('selfie_verified_payout', result.booking);
+  broadcastEvent('selfie_verified_payout', { booking: result.booking, salon: result.salon });
   res.json({
     success: true,
     booking: result.booking,
-    message: 'Haircut selfie verified! 10% BCP discount unlocked & payout sent to booked salon.',
+    salonPhotos: result.salon?.customerPhotos || [],
+    message: `${photos.length} haircut photo(s) uploaded! Added to salon reviews & gallery.`,
   });
 });
 

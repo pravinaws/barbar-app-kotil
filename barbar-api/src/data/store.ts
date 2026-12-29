@@ -802,14 +802,38 @@ export const store = {
   updatePartnerBookingStatus(
     bookingId: number,
     status: Booking['bookingStatus'],
-    otp?: string
+    otp?: string,
+    stage?: 'BEFORE_SERVICE' | 'AFTER_SERVICE'
   ): { booking?: Booking; error?: string } {
     const b = bookings.find((x) => x.id === bookingId);
     if (!b) return { error: 'Booking not found' };
-    if (status === 'IN_PROGRESS' && otp && otp !== b.serviceOtp) {
-      return { error: `Invalid Service OTP. Expected ${b.serviceOtp}` };
+    if (otp !== undefined && otp !== '') {
+      if (otp.trim() !== b.serviceOtp) {
+        return { error: `Invalid Service OTP. Please enter the customer's 4-digit OTP.` };
+      }
+      b.otpVerified = true;
+      b.otpVerifiedStage = stage || (status === 'COMPLETED' ? 'AFTER_SERVICE' : 'BEFORE_SERVICE');
+    } else if (status === 'IN_PROGRESS' && !b.otpVerified) {
+      return { error: 'Please enter the 4-digit Service OTP to verify.' };
     }
     b.bookingStatus = status;
+    return { booking: b };
+  },
+
+  verifyBookingOtp(
+    bookingId: number,
+    otp: string,
+    stage: 'BEFORE_SERVICE' | 'AFTER_SERVICE' = 'BEFORE_SERVICE'
+  ): { booking?: Booking; error?: string } {
+    const b = bookings.find((x) => x.id === bookingId);
+    if (!b) return { error: 'Booking not found' };
+    if (b.bookingStatus === 'CANCELLED') return { error: 'Cannot verify OTP for a cancelled booking' };
+    if (otp.trim() !== b.serviceOtp) {
+      return { error: `Invalid Service OTP. Expected 4-digit OTP from customer.` };
+    }
+    b.otpVerified = true;
+    b.otpVerifiedStage = stage;
+    b.bookingStatus = stage === 'AFTER_SERVICE' ? 'COMPLETED' : 'IN_PROGRESS';
     return { booking: b };
   },
 
@@ -1056,7 +1080,11 @@ export const store = {
     return u;
   },
 
-  uploadHaircutSelfie(bookingId: number, selfieUrl: string): { booking?: Booking; error?: string } {
+  uploadHaircutSelfie(
+    bookingId: number,
+    selfieUrls: string | string[],
+    customerName = 'Verified Customer'
+  ): { booking?: Booking; salon?: Salon; error?: string } {
     const b = bookings.find((x) => x.id === bookingId);
     if (!b) return { error: 'Booking not found' };
     if (b.bookingStatus === 'ASSIGNED') {
@@ -1065,26 +1093,49 @@ export const store = {
     if (b.bookingStatus === 'CANCELLED') {
       return { error: 'Cannot upload selfie for a cancelled booking' };
     }
+    const incoming = (Array.isArray(selfieUrls) ? selfieUrls : [selfieUrls]).filter(Boolean);
+    const urls = incoming.length ? incoming : ['selfie_verified.jpg'];
+    const wasAlreadySettled = b.salonPayoutStatus === 'SETTLED';
+
+    b.selfiePhotos = [...(b.selfiePhotos || []), ...urls];
     b.selfieUploaded = true;
-    b.selfieUrl = selfieUrl || 'selfie_verified.jpg';
+    b.selfieUrl = b.selfiePhotos[0];
     b.salonPayoutStatus = 'SETTLED';
     b.bookingStatus = 'COMPLETED';
-    salonPayoutWallet += b.subtotal;
-    const customer = users.find((u) => u.id === b.userId);
-    if (customer) {
-      customer.walletPoints += Math.floor(b.totalAmount * 0.05);
+
+    if (!wasAlreadySettled) {
+      salonPayoutWallet += b.subtotal;
+      const customer = users.find((u) => u.id === b.userId);
+      if (customer) {
+        customer.walletPoints += Math.floor(b.totalAmount * 0.05);
+      }
+      notifications.unshift({
+        id: ++nextId,
+        userId: b.userId,
+        serviceMode: b.serviceMode,
+        category: 'ORDERS',
+        title: `Haircut Selfie Verified (${b.bookingCode})`,
+        body: `10% BCP discount (₹${b.discountAmount}) unlocked & ₹${b.subtotal} settled to ${b.salonName || 'Booked Salon'}!`,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      });
     }
-    notifications.unshift({
-      id: ++nextId,
-      userId: b.userId,
-      serviceMode: b.serviceMode,
-      category: 'ORDERS',
-      title: `Haircut Selfie Verified (${b.bookingCode})`,
-      body: `10% BCP discount (₹${b.discountAmount}) unlocked & ₹${b.subtotal} settled to ${b.salonName || 'Booked Salon'}!`,
-      isRead: false,
-      createdAt: new Date().toISOString(),
-    });
-    return { booking: b };
+
+    const matchedSalon = salons.find((s) => s.id === b.salonId || s.name === b.salonName) || salons[0];
+    if (matchedSalon) {
+      if (!matchedSalon.customerPhotos) matchedSalon.customerPhotos = [];
+      const uploadedAt = new Date().toISOString().slice(0, 10);
+      for (const url of urls) {
+        matchedSalon.customerPhotos.unshift({
+          id: ++nextId,
+          url,
+          customerName,
+          bookingCode: b.bookingCode,
+          uploadedAt,
+        });
+      }
+    }
+    return { booking: b, salon: matchedSalon };
   },
 
   updateSalonProfile(payload: {
