@@ -665,7 +665,11 @@ class BarbarViewModel : ViewModel() {
 
             val bookedSalon = _uiState.value.salons.find { it.id == salonId || it.name == salonName }
                 ?: _uiState.value.salons.firstOrNull()
-            val ownerInfo = bookedSalon?.let { "${it.ownerName} (+91 ${it.ownerMobile})" } ?: "Salon Owner"
+            val ownerInfo = bookedSalon?.let {
+                val digits = it.ownerMobile.filter(Char::isDigit).takeLast(10)
+                val masked = if (digits.length >= 6) "${digits.take(2)}••••${digits.takeLast(4)}" else "••••••"
+                "${it.ownerName} (+91 $masked)"
+            } ?: "Salon Owner"
 
             _uiState.update {
                 it.copy(

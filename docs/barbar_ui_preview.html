@@ -297,6 +297,11 @@
     hydrateSharedState();
     hydrateSession();
 
+    function maskMobile(m) {
+      const d = String(m || '').replace(/\D/g, '').slice(-10);
+      return d.length >= 6 ? `${d.slice(0, 2)}••••${d.slice(-4)}` : '••••••';
+    }
+
     function registeredLiveCities() {
       return [...new Set(state.salons.map(s => (s.city || '').trim()).filter(Boolean))];
     }
@@ -475,16 +480,17 @@
         payment: state.paymentMode, status: 'PENDING'
       });
       state.walletPoints = Math.max(0, state.walletPoints - bcpUsed);
+      const maskedOwner = maskMobile(ownerMobile);
       state.notifications.unshift({
         id: Date.now(), mode, cat: 'ORDERS',
         title: `Booking Sent (${code}) • WhatsApp to Salon`,
-        body: `WhatsApp booking alert sent to ${ownerName} (+91 ${ownerMobile}). ${useBcp10 ? `100 BCP (10% OFF = ₹${discount}) applied!` : `Slot: ${state.selectedSlot} • OTP: ${otp}.`}`
+        body: `WhatsApp booking alert sent to ${ownerName} (+91 ${maskedOwner}). ${useBcp10 ? `100 BCP (10% OFF = ₹${discount}) applied!` : `Slot: ${state.selectedSlot} • OTP: ${otp}.`}`
       });
-      showAndroidPush(`💬 WhatsApp Sent → ${ownerName}`, `Booking ${code} (${itemSummary} • ₹${total}) sent to +91 ${ownerMobile}`);
+      showAndroidPush(`💬 WhatsApp Sent → ${ownerName}`, `Booking ${code} (${itemSummary} • ₹${total}) sent to +91 ${maskedOwner}`);
       state.cart = [];
       state.usePoints = false;
       persistAndBroadcast('booking_created');
-      showToast(`Booking ${code} sent via WhatsApp to ${ownerName} (+91 ${ownerMobile})!`);
+      showToast(`Booking ${code} sent via WhatsApp to ${ownerName} (+91 ${maskedOwner})!`);
       go('bookings');
     }
 
@@ -1283,7 +1289,7 @@
                 </div>
               </div>
               <div class="text-xs text-gray-700 space-y-1 pt-2 border-t border-[#FDE68A]">
-                <div><strong>Owner:</strong> ${s.ownerName} • 📞 ${s.ownerMobile}</div>
+                <div><strong>Owner:</strong> ${s.ownerName} • 📞 ${maskMobile(s.ownerMobile)}</div>
                 <div><strong>Location:</strong> ${s.addr} (${s.city})</div>
                 <div><strong>Timings:</strong> ${s.hours} ${s.offersHomeVisit ? '• <span class="text-[#0F172A] font-bold">🏠 Home Visit Available</span>' : ''}</div>
               </div>
@@ -1821,7 +1827,7 @@
               ${salonLogoHtml(s, 'w-14 h-14 text-lg')}
               <div class="min-w-0 flex-1">
                 <div class="font-bold text-sm text-[#111111] truncate">${s.name}</div>
-                <div class="text-xs text-gray-600 truncate">Owner: ${s.ownerName} • ${s.ownerMobile}</div>
+                <div class="text-xs text-gray-600 truncate">Owner: ${s.ownerName} • ${maskMobile(s.ownerMobile)}</div>
                 <div class="text-xs font-bold text-green-700 mt-0.5">★ ${s.rating} (${s.reviews}) • Payout ₹${state.salonPayoutWallet || 0}</div>
               </div>
               <span class="text-gray-400 text-lg">›</span>
@@ -2140,7 +2146,7 @@
                     const waMsg = encodeURIComponent(`💈 New Barbar Booking (${b.code})\nCustomer: ${b.customer}\nServices: ${b.items}\nSlot: ${b.date} at ${b.slot}\nAmount: ₹${b.total}`);
                     return `
                     <div class="px-2.5 py-1.5 rounded-xl bg-[#F0FDF4] border border-[#86EFAC] flex items-center justify-between gap-2 text-[11px]">
-                      <span class="text-[#15803D] font-semibold truncate">💬 WhatsApp sent to ${b.salonOwnerName || 'Owner'} (+91 ${b.salonOwnerMobile})</span>
+                      <span class="text-[#15803D] font-semibold truncate">💬 WhatsApp sent to ${b.salonOwnerName || 'Owner'} (+91 ${maskMobile(b.salonOwnerMobile)})</span>
                       <a href="https://wa.me/91${b.salonOwnerMobile}?text=${waMsg}" target="_blank" class="px-2 py-0.5 rounded-md bg-[#15803D] text-white font-bold text-[10px] shrink-0">Open WA</a>
                     </div>`;
                   })() : ''}

@@ -300,11 +300,19 @@ apiRouter.get('/services', async (req, res) => {
   res.json({ success: true, services });
 });
 
+function maskPhone(m?: string): string {
+  const d = String(m || '').replace(/\D/g, '').slice(-10);
+  return d.length >= 6 ? `${d.slice(0, 2)}••••${d.slice(-4)}` : '••••••';
+}
+
 apiRouter.get('/salons', async (req, res) => {
   const city = req.query.city as string | undefined;
   const lat = req.query.lat ? Number(req.query.lat) : undefined;
   const lng = req.query.lng ? Number(req.query.lng) : undefined;
-  const salons = await store.listSalons(city, lat, lng);
+  const salons = (await store.listSalons(city, lat, lng)).map((s) => ({
+    ...s,
+    ownerMobile: maskPhone(s.ownerMobile),
+  }));
   res.json({ success: true, salons });
 });
 
@@ -314,7 +322,7 @@ apiRouter.get('/salons/:id', async (req, res) => {
     res.status(404).json({ success: false, message: 'Salon not found' });
     return;
   }
-  res.json({ success: true, salon });
+  res.json({ success: true, salon: { ...salon, ownerMobile: maskPhone(salon.ownerMobile) } });
 });
 
 apiRouter.get('/slots', (_req, res) => {
@@ -372,8 +380,9 @@ apiRouter.post('/bookings', requireAuth, async (req: AuthenticatedRequest, res: 
     });
     whatsappOwnerAlert = {
       ...waResult,
+      recipient: `+91 ${maskPhone(targetSalon.ownerMobile)}`,
       ownerName: targetSalon.ownerName || 'Salon Owner',
-      ownerMobile: targetSalon.ownerMobile,
+      ownerMobile: maskPhone(targetSalon.ownerMobile),
       salonName: targetSalon.name,
     };
     broadcastEvent('salon_whatsapp_booking_alert', {
