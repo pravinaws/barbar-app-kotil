@@ -554,11 +554,15 @@ export const store = {
       ...s,
       distanceKm: lat && lng ? haversineKm(lat, lng, s.lat, s.lng) : 2.4,
     }));
-    if (city) {
-      const cityMatches = list.filter((s) => s.city.toLowerCase() === city.toLowerCase());
-      if (cityMatches.length > 0) list = cityMatches;
+    if (city && city.trim().length > 0) {
+      // Strictly return ONLY local salons registered in the selected city
+      list = list.filter((s) => s.city.trim().toLowerCase() === city.trim().toLowerCase());
     }
     return list.sort((a, b) => (a.distanceKm || 0) - (b.distanceKm || 0));
+  },
+
+  async getSalonById(salonId: number): Promise<Salon | null> {
+    return salons.find((s) => s.id === salonId) || null;
   },
 
   async createBooking(

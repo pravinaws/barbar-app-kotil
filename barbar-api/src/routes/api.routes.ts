@@ -308,6 +308,15 @@ apiRouter.get('/salons', async (req, res) => {
   res.json({ success: true, salons });
 });
 
+apiRouter.get('/salons/:id', async (req, res) => {
+  const salon = await store.getSalonById(Number(req.params.id));
+  if (!salon) {
+    res.status(404).json({ success: false, message: 'Salon not found' });
+    return;
+  }
+  res.json({ success: true, salon });
+});
+
 apiRouter.get('/slots', (_req, res) => {
   res.json({
     success: true,

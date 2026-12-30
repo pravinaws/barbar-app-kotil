@@ -87,7 +87,10 @@ fun AtSalonScreen(
         return
     }
 
-    var selectedSalon by remember { mutableStateOf<SalonDto?>(state.salons.firstOrNull()) }
+    val localSalons = remember(state.salons, state.selectedCity) {
+        state.salons.filter { it.city.equals(state.selectedCity, ignoreCase = true) }
+    }
+    var selectedSalon by remember(localSalons) { mutableStateOf<SalonDto?>(localSalons.firstOrNull()) }
 
     Column(modifier = Modifier.fillMaxSize().background(BarbarSurface)) {
         Row(
@@ -114,7 +117,7 @@ fun AtSalonScreen(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(state.salons) { salon ->
+            items(localSalons) { salon ->
                 val isSelected = selectedSalon?.id == salon.id
                 FilterChip(
                     selected = isSelected,

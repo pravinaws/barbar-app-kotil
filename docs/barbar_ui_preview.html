@@ -308,8 +308,10 @@
     }
 
     function salonsForCurrentCity() {
-      const exact = state.salons.filter(s => s.city && s.city.toLowerCase() === state.city.toLowerCase());
-      return exact.length ? exact : state.salons;
+      const target = (state.city || '').trim().toLowerCase();
+      if (!target) return [];
+      // Strictly local salons in the customer's selected location/city only
+      return state.salons.filter(s => s.city && s.city.trim().toLowerCase() === target);
     }
 
     function showAndroidPush(title, body) {
@@ -863,11 +865,21 @@
       go('partner_dashboard');
     }
 
-    function openSalonDetail(salonId) {
+    function openSalonDetail(salonId, backScreen = 'tab_at_salon') {
       state.selectedSalonId = salonId;
+      state.salonDetailBackScreen = backScreen;
       const found = state.salons.find(s => s.id === salonId);
       if (found) state.selectedSalon = found.name;
       go('salon_detail');
+    }
+
+    function openBookedSalonDetail(placeName) {
+      const found = state.salons.find(s => s.name === placeName) || state.salons[0];
+      if (!found) {
+        showToast('Salon details not available');
+        return;
+      }
+      openSalonDetail(found.id, 'bookings');
     }
 
     function rateCompletedBooking(bookingId, stars) {
@@ -1247,8 +1259,14 @@
         }
       } else if (state.screen === 'salon_detail') {
         const s = state.salons.find(x => x.id === state.selectedSalonId) || state.salons[0];
-        body.innerHTML = stickyHeader(s.name, 'tab_at_salon', cartBtnHtml()) + `
+        const backTarget = state.salonDetailBackScreen || 'tab_at_salon';
+        const isOutsideSelectedCity = s.city && state.city && s.city.trim().toLowerCase() !== state.city.trim().toLowerCase();
+        body.innerHTML = stickyHeader(s.name, backTarget, cartBtnHtml()) + `
           <div class="p-4 space-y-4">
+            ${isOutsideSelectedCity ? `
+              <div class="px-3 py-2 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[11px] font-semibold text-[#B45309]">
+                📜 Viewed from Booking History • Located in ${s.city} (Selected area: ${state.city})
+              </div>` : ''}
             <div class="p-4 rounded-2xl sky-soft-pattern border border-[#FDE68A] space-y-3">
               <div class="flex items-center gap-3">
                 <div class="w-16 h-16 rounded-2xl bg-[#0F172A] text-white font-extrabold text-xl flex items-center justify-center shrink-0">${s.logo || 'BS'}</div>
@@ -1345,10 +1363,16 @@
             })()}
           </div>`;
       } else if (state.screen === 'tab_at_salon') {
+        const localSalons = salonsForCurrentCity();
         body.innerHTML = stickyHeader(`Salons in ${state.city}`, null, cartBtnHtml()) + `
           <div class="p-4 space-y-3">
-            <div class="text-xs text-gray-500">Tap any salon to view full owner profile, location &amp; discounted services.</div>
-            ${salonsForCurrentCity().map(s => salonCardHtml(s)).join('')}
+            <div class="text-xs text-gray-500">Showing ${localSalons.length} local salon${localSalons.length===1?'':'s'} in <strong>${state.city}</strong>. Tap any salon for owner profile &amp; services.</div>
+            ${localSalons.length ? localSalons.map(s => salonCardHtml(s)).join('') : `
+              <div class="py-12 px-4 text-center rounded-2xl border border-dashed border-gray-300 bg-gray-50 space-y-2">
+                <div class="text-sm font-bold text-[#0F172A]">No local salons in ${state.city}</div>
+                <div class="text-xs text-gray-500">Change your location to explore salons registered in other cities.</div>
+                <button onclick="go('location')" class="mt-1 px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-bold cursor-pointer">Change Location</button>
+              </div>`}
           </div>`;
       } else if (state.screen === 'tab_at_home') {
         const isHome = true;
@@ -1451,9 +1475,12 @@
                   </div>
 
                   <div class="p-3.5 space-y-3">
-                    <div>
-                      <div class="font-bold text-sm text-[#111111]">${b.items}</div>
-                      <div class="text-gray-500 mt-0.5">${b.date} at ${b.slot} • ${b.place}</div>
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="font-bold text-sm text-[#111111]">${b.items}</div>
+                        <div class="text-gray-500 mt-0.5">${b.date} at ${b.slot} • ${b.place}</div>
+                      </div>
+                      <button onclick="openBookedSalonDetail('${String(b.place || '').replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-bold text-[10px] shrink-0 cursor-pointer hover:bg-[#FEF3C7]">View Salon ›</button>
                     </div>
 
                     <div class="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-[#F8FAFC] border border-gray-100 items-center">
