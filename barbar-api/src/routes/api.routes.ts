@@ -939,6 +939,67 @@ apiRouter.get('/payments/history', (_req, res) => {
   res.json({ success: true, payments: store.listPaymentHistory() });
 });
 
+// --- SUPER ADMIN (PLATFORM OWNER) ENDPOINTS ---
+apiRouter.post('/admin/login', (req, res) => {
+  const { email = '', password = '' } = req.body as { email?: string; password?: string };
+  const expectedEmail = process.env.ADMIN_EMAIL || 'admin@barbar.app';
+  const expectedPass = process.env.ADMIN_PASSWORD || 'admin123';
+  if (email.trim().toLowerCase() !== expectedEmail.toLowerCase() || password !== expectedPass) {
+    res.status(401).json({ success: false, message: 'Invalid Super Admin credentials' });
+    return;
+  }
+  const token = signToken({ userId: 0, mobile: 'ADMIN', role: 'SALON_OWNER', isGuest: false });
+  res.json({ success: true, token, admin: { email: expectedEmail, name: 'Barbar Super Admin' } });
+});
+
+apiRouter.get('/admin/overview', (_req, res) => {
+  const data = store.getAdminOverview();
+  res.json({
+    success: true,
+    ...data,
+    salons: data.salons.map((s) => ({ ...s, ownerMobile: maskPhone(s.ownerMobile) })),
+  });
+});
+
+apiRouter.post('/admin/salons', (req, res) => {
+  const { name, ownerName, ownerMobile, city, address, offersHomeVisit = true } = req.body as {
+    name?: string;
+    ownerName?: string;
+    ownerMobile?: string;
+    city?: string;
+    address?: string;
+    offersHomeVisit?: boolean;
+  };
+  if (!name || !ownerName || !ownerMobile || !city || !address) {
+    res.status(400).json({ success: false, message: 'name, ownerName, ownerMobile, city, and address are required' });
+    return;
+  }
+  const salon = store.adminOnboardSalon({ name, ownerName, ownerMobile, city, address, offersHomeVisit });
+  broadcastEvent('admin_salon_onboarded', { id: salon.id, name: salon.name, city: salon.city });
+  res.status(201).json({ success: true, salon: { ...salon, ownerMobile: maskPhone(salon.ownerMobile) } });
+});
+
+apiRouter.patch('/admin/salons/:id/subscription', (req, res) => {
+  const days = Number(req.body.days);
+  if (!Number.isFinite(days) || days < 0) {
+    res.status(400).json({ success: false, message: 'Valid non-negative days required' });
+    return;
+  }
+  const billing = store.setSalonSubscriptionDaysForTest(days);
+  broadcastEvent('admin_subscription_updated', billing);
+  res.json({ success: true, billing });
+});
+
+apiRouter.patch('/admin/tickets/:id/close', (req, res) => {
+  const ticket = store.adminCloseTicket(Number(req.params.id));
+  if (!ticket) {
+    res.status(404).json({ success: false, message: 'Ticket not found' });
+    return;
+  }
+  broadcastEvent('admin_ticket_closed', ticket);
+  res.json({ success: true, ticket });
+});
+
 apiRouter.post('/salons/:id/reviews', (req, res) => {
   const salonId = Number(req.params.id);
   const rating = Number(req.body.rating);

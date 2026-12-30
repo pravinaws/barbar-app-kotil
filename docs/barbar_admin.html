@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Barbar — Super Admin Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-[#F8FAFC] text-[#0F172A] min-h-screen font-sans">
+  <div id="app"></div>
+
+  <!-- Onboard New Salon Modal -->
+  <div id="onboardModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-gray-200 overflow-hidden">
+      <div class="px-5 py-4 bg-[#0F172A] text-white flex items-center justify-between">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Super Admin</div>
+          <div class="font-extrabold text-base">Onboard New Salon Partner</div>
+        </div>
+        <button onclick="toggleOnboardModal(false)" class="text-gray-300 hover:text-white text-lg cursor-pointer">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <div>
+          <label class="font-semibold text-gray-700">Salon Name</label>
+          <input id="obName" placeholder="e.g. Royal Cuts Studio — Bandra" class="mt-1 w-full bg-white border border-gray-300 rounded-xl px-3 py-2.5 outline-none focus:border-[#0F172A]" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="font-semibold text-gray-700">Owner Name</label>
+            <input id="obOwner" placeholder="e.g. Rohan Deshmukh" class="mt-1 w-full bg-white border border-gray-300 rounded-xl px-3 py-2.5 outline-none focus:border-[#0F172A]" />
+          </div>
+          <div>
+            <label class="font-semibold text-gray-700">Owner WhatsApp (10d)</label>
+            <input id="obMobile" maxlength="10" placeholder="9820112233" class="mt-1 w-full bg-white border border-gray-300 rounded-xl px-3 py-2.5 outline-none focus:border-[#0F172A]" />
+          </div>
+        </div>
+        <div>
+          <label class="font-semibold text-gray-700">Metro City (Becomes LIVE immediately)</label>
+          <input id="obCity" placeholder="e.g. Mumbai, Pune, Delhi..." class="mt-1 w-full bg-white border border-gray-300 rounded-xl px-3 py-2.5 outline-none focus:border-[#0F172A]" />
+        </div>
+        <div>
+          <label class="font-semibold text-gray-700">Full Address</label>
+          <input id="obAddr" placeholder="Shop 4, Linking Road, Bandra West" class="mt-1 w-full bg-white border border-gray-300 rounded-xl px-3 py-2.5 outline-none focus:border-[#0F172A]" />
+        </div>
+        <label class="flex items-center gap-2 p-2.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] cursor-pointer">
+          <input id="obHome" type="checkbox" checked class="accent-[#0F172A] w-4 h-4" />
+          <span class="font-semibold text-[#0F172A]">Offers At-Home Grooming Services</span>
+        </label>
+        <div class="flex gap-2 pt-2">
+          <button onclick="submitOnboardSalon()" class="flex-1 py-2.5 rounded-xl bg-[#0F172A] text-white font-bold cursor-pointer hover:opacity-95">Onboard Salon</button>
+          <button onclick="toggleOnboardModal(false)" class="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-bold cursor-pointer">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-[#0F172A] text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-xl border border-amber-400/30"></div>
+
+  <script>
+    const ADMIN_SESSION_KEY = 'barbar_super_admin_session_v1';
+    const state = {
+      token: null,
+      admin: null,
+      tab: 'overview',
+      bookingFilter: 'ALL',
+      liveConnected: false,
+      data: null,
+      lastUpdated: null
+    };
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(ADMIN_SESSION_KEY) || 'null');
+      if (saved?.token) {
+        state.token = saved.token;
+        state.admin = saved.admin;
+      }
+    } catch {}
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._at);
+      window._at = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    async function loginAdmin() {
+      const email = document.getElementById('admEmail')?.value.trim();
+      const password = document.getElementById('admPass')?.value;
+      const res = await fetch('/api/v1/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const json = await res.json();
+      if (!json.success) {
+        showToast(json.message || 'Invalid credentials');
+        return;
+      }
+      state.token = json.token;
+      state.admin = json.admin;
+      localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify({ token: json.token, admin: json.admin }));
+      showToast('Welcome to Barbar Super Admin!');
+      await loadOverview();
+      connectSse();
+    }
+
+    function logoutAdmin() {
+      state.token = null;
+      state.admin = null;
+      localStorage.removeItem(ADMIN_SESSION_KEY);
+      if (window._sse) { window._sse.close(); window._sse = null; }
+      render();
+    }
+
+    async function loadOverview() {
+      try {
+        const res = await fetch('/api/v1/admin/overview');
+        const json = await res.json();
+        if (json.success) {
+          state.data = json;
+          state.lastUpdated = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          render();
+        }
+      } catch {
+        showToast('Unable to reach barbar-api');
+      }
+    }
+
+    function connectSse() {
+      if (window._sse) window._sse.close();
+      const es = new EventSource('/api/v1/events');
+      window._sse = es;
+      es.onopen = () => { state.liveConnected = true; render(); };
+      es.onerror = () => { state.liveConnected = false; render(); };
+      const refreshEvents = [
+        'booking_created', 'booking_updated', 'booking_otp_verified', 'selfie_verified_payout',
+        'salon_profile_updated', 'admin_salon_onboarded', 'admin_subscription_updated',
+        'customer_wallet_credited', 'salon_wallet_withdrawn', 'membership_paid',
+        'razorpay_payment_success', 'razorpay_payment_failed', 'razorpay_payment_cancelled',
+        'salon_rated', 'admin_ticket_closed', 'tally_updated'
+      ];
+      refreshEvents.forEach(evt => es.addEventListener(evt, () => loadOverview()));
+    }
+
+    function toggleOnboardModal(show) {
+      document.getElementById('onboardModal').classList.toggle('hidden', !show);
+    }
+
+    async function submitOnboardSalon() {
+      const payload = {
+        name: document.getElementById('obName')?.value.trim(),
+        ownerName: document.getElementById('obOwner')?.value.trim(),
+        ownerMobile: document.getElementById('obMobile')?.value.trim(),
+        city: document.getElementById('obCity')?.value.trim(),
+        address: document.getElementById('obAddr')?.value.trim(),
+        offersHomeVisit: Boolean(document.getElementById('obHome')?.checked)
+      };
+      if (!payload.name || !payload.ownerName || !payload.ownerMobile || !payload.city || !payload.address) {
+        showToast('Please fill all salon fields');
+        return;
+      }
+      const res = await fetch('/api/v1/admin/salons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (!json.success) { showToast(json.message || 'Failed'); return; }
+      toggleOnboardModal(false);
+      showToast(`${payload.name} onboarded! ${payload.city} is now LIVE.`);
+      loadOverview();
+    }
+
+    async function setSalonSubDays(salonId, days) {
+      const res = await fetch(`/api/v1/admin/salons/${salonId}/subscription`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ days })
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(days === 0 ? 'Salon subscription LOCKED (0d)' : `Updated subscription to ${days} days`);
+        loadOverview();
+      }
+    }
+
+    async function closeTicket(id) {
+      const res = await fetch(`/api/v1/admin/tickets/${id}/close`, { method: 'PATCH' });
+      const json = await res.json();
+      if (json.success) {
+        showToast('Support ticket closed!');
+        loadOverview();
+      }
+    }
+
+    function statusBadge(status) {
+      const map = {
+        COMPLETED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        SUCCESS: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        PAID: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        CONFIRMED: 'bg-blue-50 text-blue-700 border-blue-200',
+        IN_PROGRESS: 'bg-amber-50 text-amber-800 border-amber-200',
+        ASSIGNED: 'bg-amber-50 text-amber-800 border-amber-200',
+        OPEN: 'bg-amber-50 text-amber-800 border-amber-200',
+        CANCELLED: 'bg-gray-100 text-gray-600 border-gray-200',
+        CLOSED: 'bg-gray-100 text-gray-600 border-gray-200',
+        FAILED: 'bg-red-50 text-red-700 border-red-200'
+      };
+      return `<span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${map[status] || 'bg-gray-100 text-gray-700 border-gray-200'}">${status}</span>`;
+    }
+
+    function render() {
+      const root = document.getElementById('app');
+
+      if (!state.token) {
+        root.innerHTML = `
+          <div class="min-h-screen flex items-center justify-center p-4 bg-[#0F172A]">
+            <div class="w-full max-w-sm rounded-3xl bg-white p-7 shadow-2xl space-y-5">
+              <div class="text-center space-y-1">
+                <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#0F172A] text-[#F59E0B] font-extrabold text-xl">B</div>
+                <div class="text-2xl font-extrabold text-[#0F172A]">Barbar Super Admin</div>
+                <div class="text-xs text-gray-500">Platform Owner Control Center</div>
+              </div>
+              <div class="space-y-3 text-xs">
+                <div>
+                  <label class="font-semibold text-gray-700">Admin Email</label>
+                  <input id="admEmail" value="admin@barbar.app" class="mt-1 w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2.5 outline-none focus:border-[#0F172A]" />
+                </div>
+                <div>
+                  <label class="font-semibold text-gray-700">Password</label>
+                  <input id="admPass" type="password" value="admin123" onkeydown="if(event.key==='Enter') loginAdmin()" class="mt-1 w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2.5 outline-none focus:border-[#0F172A]" />
+                </div>
+                <button onclick="loginAdmin()" class="w-full py-3 rounded-xl bg-[#0F172A] text-white font-bold text-sm cursor-pointer hover:opacity-95">Sign In to Super Admin</button>
+              </div>
+              <div class="text-center text-[11px] text-gray-400">
+                Dev Login: <code>admin@barbar.app</code> / <code>admin123</code> • <a href="/" class="text-[#B45309] underline font-semibold">Open App Preview</a>
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+
+      const d = state.data;
+      if (!d) {
+        root.innerHTML = `<div class="min-h-screen flex items-center justify-center text-sm text-gray-500">Loading Barbar Super Admin telemetry...</div>`;
+        return;
+      }
+
+      const k = d.kpis;
+      const navItems = [
+        ['overview', '📊 Overview'],
+        ['salons', `💈 Salons (${k.totalSalons})`],
+        ['bookings', `📅 Bookings (${k.totalBookings})`],
+        ['wallets', `💳 INR Wallets`],
+        ['payments', `⚡ Razorpay Logs`],
+        ['support', `🛟 Support & Safety (${k.openTickets + k.safetyAlerts})`]
+      ];
+
+      let content = '';
+
+      if (state.tab === 'overview') {
+        content = `
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="p-4 rounded-2xl bg-[#0F172A] text-white shadow-sm">
+              <div class="text-[11px] text-amber-300 font-bold uppercase">Platform GMV</div>
+              <div class="text-2xl font-extrabold mt-1">₹${k.totalGmvInr}</div>
+              <div class="text-[11px] text-gray-300 mt-1">${k.totalBookings} total bookings (${k.completedBookings} done)</div>
+            </div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm">
+              <div class="text-[11px] text-gray-500 font-bold uppercase">Registered Salons</div>
+              <div class="text-2xl font-extrabold text-[#0F172A] mt-1">${k.totalSalons}</div>
+              <div class="text-[11px] text-[#B45309] font-semibold mt-1">${k.liveCitiesCount} Live Metro Cities</div>
+            </div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm">
+              <div class="text-[11px] text-gray-500 font-bold uppercase">Subscription Revenue</div>
+              <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${k.subscriptionRevenueInr}</div>
+              <div class="text-[11px] text-gray-500 mt-1">${d.salonMembershipPayments.length} Razorpay renewals</div>
+            </div>
+            <div class="p-4 rounded-2xl bg-[#FFFBEB] border border-[#FCD34D] shadow-sm">
+              <div class="text-[11px] text-[#B45309] font-bold uppercase">Salon Wallet Pool</div>
+              <div class="text-2xl font-extrabold text-[#0F172A] mt-1">₹${k.salonWalletPoolInr}</div>
+              <div class="text-[11px] text-gray-600 mt-1">Withdrawn: ₹${k.salonTotalWithdrawnInr} • Cust Float: ₹${k.customerWalletFloatInr}</div>
+            </div>
+          </div>
+
+          <!-- Dynamic Live Metro Cities -->
+          <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div class="font-bold text-sm">Active Live Cities (Derived Dynamically from Registered Salons)</div>
+              <button onclick="toggleOnboardModal(true)" class="px-3 py-1.5 rounded-lg bg-[#0F172A] text-white text-xs font-bold cursor-pointer">+ Onboard Salon</button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${k.liveCities.map(c => {
+                const cnt = d.salons.filter(s => s.city.toLowerCase() === c.toLowerCase()).length;
+                return `<span class="px-3 py-1 rounded-xl bg-[#FEF3C7] border border-[#FCD34D] text-xs font-bold text-[#0F172A]">📍 ${c} (${cnt} salon${cnt===1?'':'s'})</span>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Recent Bookings & Recent Wallet Activity -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm">Latest Bookings</span>
+                <button onclick="state.tab='bookings'; render()" class="text-xs font-bold text-[#B45309] cursor-pointer">View All ›</button>
+              </div>
+              <div class="space-y-2">
+                ${d.bookings.slice(0, 5).map(b => `
+                  <div class="p-3 rounded-xl bg-[#F8FAFC] border border-gray-100 flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <div class="font-bold text-[#0F172A]">${b.bookingCode} • ${b.salonName || b.serviceMode}</div>
+                      <div class="text-gray-500 truncate">${b.appointmentDate} ${b.slotTime} • ₹${b.totalAmount} (${b.paymentMode})</div>
+                    </div>
+                    ${statusBadge(b.bookingStatus)}
+                  </div>`).join('')}
+              </div>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm">Latest INR Wallet Transactions</span>
+                <button onclick="state.tab='wallets'; render()" class="text-xs font-bold text-[#B45309] cursor-pointer">View Ledger ›</button>
+              </div>
+              <div class="space-y-2">
+                ${d.walletTransactions.slice(0, 5).map(t => `
+                  <div class="p-3 rounded-xl bg-[#F8FAFC] border border-gray-100 flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <div class="font-bold text-[#0F172A] truncate">[${t.ownerType}] ${t.description}</div>
+                      <div class="text-[10px] font-mono text-gray-500">${t.referenceId} • ${t.createdAt}</div>
+                    </div>
+                    <span class="font-extrabold shrink-0 ${t.txnType==='CREDIT' ? 'text-emerald-600' : 'text-red-600'}">${t.txnType==='CREDIT' ? '+' : '−'}₹${t.amountInr}</span>
+                  </div>`).join('')}
+              </div>
+            </div>
+          </div>`;
+      } else if (state.tab === 'salons') {
+        content = `
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-extrabold text-lg">Registered Salons &amp; Subscriptions</h2>
+              <p class="text-xs text-gray-500">Manage partner stores, cities, ratings, and subscription expiry overrides.</p>
+            </div>
+            <button onclick="toggleOnboardModal(true)" class="px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-bold cursor-pointer">+ Onboard New Salon</button>
+          </div>
+          <div class="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[11px] uppercase text-gray-500">
+                <tr>
+                  <th class="px-4 py-3">Salon</th>
+                  <th class="px-4 py-3">Owner (Masked)</th>
+                  <th class="px-4 py-3">City</th>
+                  <th class="px-4 py-3">Rating</th>
+                  <th class="px-4 py-3">Plan &amp; Expiry</th>
+                  <th class="px-4 py-3 text-right">Subscription Control</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                ${d.salons.map(s => `
+                  <tr class="hover:bg-gray-50/70">
+                    <td class="px-4 py-3 font-bold text-[#0F172A]">${s.name}<div class="text-[10px] font-normal text-gray-500">${s.address}</div></td>
+                    <td class="px-4 py-3">${s.ownerName || 'Owner'}<div class="text-[10px] font-mono text-gray-500">+91 ${s.ownerMobile}</div></td>
+                    <td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] font-bold">${s.city}</span></td>
+                    <td class="px-4 py-3 font-bold text-emerald-700">★ ${s.ratingAvg} <span class="text-gray-400 font-normal">(${s.reviewCount})</span></td>
+                    <td class="px-4 py-3">
+                      <div class="font-bold ${s.subscriptionLocked ? 'text-red-600' : 'text-[#0F172A]'}">${s.subscriptionPlan}</div>
+                      <div class="text-[10px] text-gray-500">Exp: ${s.subscriptionExpiresAt} (${s.subscriptionDaysRemaining}d)</div>
+                    </td>
+                    <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                      <button onclick="setSalonSubDays(${s.id}, 30)" class="px-2 py-1 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-bold cursor-pointer">+30d</button>
+                      <button onclick="setSalonSubDays(${s.id}, 365)" class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold cursor-pointer">+365d</button>
+                      <button onclick="setSalonSubDays(${s.id}, 0)" class="px-2 py-1 rounded-lg bg-red-50 border border-red-200 text-red-700 font-bold cursor-pointer">Lock 0d</button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+      } else if (state.tab === 'bookings') {
+        const filtered = state.bookingFilter === 'ALL' ? d.bookings : d.bookings.filter(b => b.bookingStatus === state.bookingFilter);
+        content = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-extrabold text-lg">All Platform Bookings (${filtered.length})</h2>
+            <div class="flex flex-wrap gap-1.5 text-xs">
+              ${['ALL', 'ASSIGNED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].map(f => `
+                <button onclick="state.bookingFilter='${f}'; render()" class="px-2.5 py-1 rounded-lg border font-bold cursor-pointer ${state.bookingFilter===f ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white border-gray-200 text-gray-600'}">${f}</button>`).join('')}
+            </div>
+          </div>
+          <div class="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[11px] uppercase text-gray-500">
+                <tr>
+                  <th class="px-4 py-3">Booking</th>
+                  <th class="px-4 py-3">Salon &amp; Services</th>
+                  <th class="px-4 py-3">Slot</th>
+                  <th class="px-4 py-3">Amount / Mode</th>
+                  <th class="px-4 py-3">OTP &amp; Photos</th>
+                  <th class="px-4 py-3 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                ${filtered.map(b => `
+                  <tr class="hover:bg-gray-50/70">
+                    <td class="px-4 py-3 font-mono font-bold text-[#0F172A]">${b.bookingCode}<div class="text-[10px] font-sans text-[#B45309]">${b.serviceMode.replace('_',' ')}</div></td>
+                    <td class="px-4 py-3"><div class="font-bold">${b.salonName || b.addressSnapshot}</div><div class="text-gray-500">${(b.items || []).map(i => `${i.serviceName} ×${i.quantity}`).join(', ')}</div></td>
+                    <td class="px-4 py-3">${b.appointmentDate}<div class="text-gray-500">${b.slotTime}</div></td>
+                    <td class="px-4 py-3 font-extrabold">₹${b.totalAmount}<div class="text-[10px] font-normal text-gray-500">${b.paymentMode}</div></td>
+                    <td class="px-4 py-3">
+                      <span class="font-mono font-bold">${b.serviceOtp}</span> ${b.otpVerified ? '<span class="text-emerald-600 font-bold">✓</span>' : ''}
+                      <div class="text-[10px] text-gray-500">${(b.selfiePhotos || []).length} haircut photo(s)</div>
+                    </td>
+                    <td class="px-4 py-3 text-right">${statusBadge(b.bookingStatus)}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+      } else if (state.tab === 'wallets') {
+        content = `
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="p-4 rounded-2xl bg-[#0F172A] text-white">
+              <div class="text-[11px] text-amber-300 font-bold uppercase">Salon Withdrawable Pool</div>
+              <div class="text-2xl font-extrabold mt-1">₹${k.salonWalletPoolInr}</div>
+            </div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200">
+              <div class="text-[11px] text-gray-500 font-bold uppercase">Total Salon Withdrawn</div>
+              <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${k.salonTotalWithdrawnInr}</div>
+            </div>
+            <div class="p-4 rounded-2xl bg-[#FFFBEB] border border-[#FCD34D]">
+              <div class="text-[11px] text-[#B45309] font-bold uppercase">Customer INR Wallet Float</div>
+              <div class="text-2xl font-extrabold text-[#0F172A] mt-1">₹${k.customerWalletFloatInr}</div>
+            </div>
+          </div>
+          <div class="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[11px] uppercase text-gray-500">
+                <tr><th class="px-4 py-3">Owner</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Description</th><th class="px-4 py-3">Reference</th><th class="px-4 py-3 text-right">Amount</th></tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                ${d.walletTransactions.map(t => `
+                  <tr>
+                    <td class="px-4 py-3 font-bold">${t.ownerType}</td>
+                    <td class="px-4 py-3">${statusBadge(t.txnType === 'CREDIT' ? 'SUCCESS' : t.txnType)}</td>
+                    <td class="px-4 py-3">${t.description}</td>
+                    <td class="px-4 py-3 font-mono text-gray-500">${t.referenceId}</td>
+                    <td class="px-4 py-3 text-right font-extrabold ${t.txnType==='CREDIT' ? 'text-emerald-600' : 'text-red-600'}">${t.txnType==='CREDIT' ? '+' : '−'}₹${t.amountInr}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+      } else if (state.tab === 'payments') {
+        content = `
+          <h2 class="font-extrabold text-lg">Razorpay Gateway Logs &amp; Salon Subscriptions</h2>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-2.5">
+              <div class="font-bold text-sm">Razorpay Checkout Attempts (${d.paymentLogs.length})</div>
+              ${!d.paymentLogs.length ? '<div class="py-8 text-center text-xs text-gray-400">No Razorpay attempts logged yet in this session.</div>' : d.paymentLogs.map(p => `
+                <div class="p-3 rounded-xl bg-[#F8FAFC] border border-gray-100 flex items-center justify-between gap-2 text-xs">
+                  <div class="min-w-0">
+                    <div class="font-bold text-[#0F172A]">₹${p.amountInr} • ${p.purpose} (${p.method})</div>
+                    <div class="text-[10px] font-mono text-gray-500">${p.paymentId || p.orderId} • ${p.createdAt}</div>
+                    ${p.failureReason ? `<div class="text-[10px] text-red-600 mt-0.5">${p.failureReason}</div>` : ''}
+                  </div>
+                  ${statusBadge(p.status)}
+                </div>`).join('')}
+            </div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-2.5">
+              <div class="font-bold text-sm">Salon Subscription Payments (${d.salonMembershipPayments.length})</div>
+              ${d.salonMembershipPayments.map(p => `
+                <div class="p-3 rounded-xl bg-[#F8FAFC] border border-gray-100 flex items-center justify-between gap-2 text-xs">
+                  <div class="min-w-0">
+                    <div class="font-bold text-[#0F172A]">${p.billingMonth} • ₹${p.amountPaid}</div>
+                    <div class="text-[10px] font-mono text-[#B45309]">${p.transactionId} • ${p.method}</div>
+                  </div>
+                  ${statusBadge(p.status)}
+                </div>`).join('')}
+            </div>
+          </div>`;
+      } else if (state.tab === 'support') {
+        content = `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-2.5">
+              <div class="font-bold text-sm">Support Tickets (${d.supportTickets.length})</div>
+              ${!d.supportTickets.length ? '<div class="py-8 text-center text-xs text-gray-400">No support tickets raised.</div>' : d.supportTickets.map(t => `
+                <div class="p-3 rounded-xl bg-[#F8FAFC] border border-gray-100 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div class="font-bold">${t.ticketNo} • ${t.subject}</div>
+                    <div class="text-gray-500">${t.description}</div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    ${statusBadge(t.status)}
+                    ${t.status === 'OPEN' ? `<button onclick="closeTicket(${t.id})" class="px-2.5 py-1 rounded-lg bg-[#0F172A] text-white font-bold cursor-pointer">Resolve</button>` : ''}
+                  </div>
+                </div>`).join('')}
+            </div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-2.5">
+              <div class="font-bold text-sm text-red-700">Safety Emergency Alerts (${d.safetyReports.length})</div>
+              ${!d.safetyReports.length ? '<div class="py-8 text-center text-xs text-gray-400">No emergency alerts reported.</div>' : d.safetyReports.map(r => `
+                <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs space-y-1">
+                  <div class="font-bold text-red-800">${r.category} • ${r.name} (${r.mobile})</div>
+                  <div class="text-red-700">${r.message}</div>
+                </div>`).join('')}
+            </div>
+          </div>`;
+      }
+
+      root.innerHTML = `
+        <div class="min-h-screen flex flex-col md:flex-row">
+          <!-- Left Sidebar -->
+          <aside class="w-full md:w-64 bg-[#0F172A] text-white p-4 flex flex-col justify-between shrink-0">
+            <div class="space-y-5">
+              <div class="flex items-center justify-between px-2">
+                <div>
+                  <div class="text-xl font-extrabold tracking-tight text-white">Barbar <span class="text-[#F59E0B]">Admin</span></div>
+                  <div class="text-[10px] text-gray-400">Platform Control Center</div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${state.liveConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}">${state.liveConnected ? '● LIVE' : '○ SYNC'}</span>
+              </div>
+              <nav class="space-y-1 text-xs">
+                ${navItems.map(([id, label]) => `
+                  <button onclick="state.tab='${id}'; render()" class="w-full text-left px-3 py-2.5 rounded-xl font-semibold cursor-pointer transition ${state.tab===id ? 'bg-[#F59E0B] text-[#0F172A] font-extrabold' : 'text-gray-300 hover:bg-white/10'}">${label}</button>`).join('')}
+              </nav>
+            </div>
+            <div class="pt-4 mt-4 border-t border-white/10 space-y-2 text-xs">
+              <a href="/" class="block w-full text-center py-2 rounded-xl bg-white/10 text-amber-200 font-bold hover:bg-white/15">← Open Customer / Salon App</a>
+              <button onclick="logoutAdmin()" class="w-full py-2 rounded-xl border border-red-400/40 text-red-300 font-bold cursor-pointer hover:bg-red-500/10">Logout Admin</button>
+            </div>
+          </aside>
+
+          <!-- Main Content -->
+          <main class="flex-1 p-5 md:p-7 space-y-5 overflow-x-hidden">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-200">
+              <div>
+                <div class="text-xs text-gray-500">Logged in as <strong>${state.admin?.email || 'admin@barbar.app'}</strong></div>
+                <div class="text-[11px] text-gray-400">Last synced: ${state.lastUpdated || 'Just now'}</div>
+              </div>
+              <button onclick="loadOverview()" class="px-3.5 py-1.5 rounded-xl bg-white border border-gray-300 text-xs font-bold cursor-pointer hover:border-[#0F172A]">↻ Refresh Now</button>
+            </div>
+            ${content}
+          </main>
+        </div>`;
+    }
+
+    render();
+    if (state.token) {
+      loadOverview();
+      connectSse();
+    }
+  </script>
+</body>
+</html>

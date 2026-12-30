@@ -1538,6 +1538,85 @@ export const store = {
     return paymentLogs;
   },
 
+  // --- SUPER ADMIN PLATFORM OVERVIEW & MANAGEMENT ---
+  getAdminOverview() {
+    const liveCities = this.getRegisteredSalonCities();
+    const totalGmv = bookings.filter((b) => b.bookingStatus !== 'CANCELLED').reduce((s, b) => s + b.totalAmount, 0);
+    const subscriptionRevenue = salonMembershipPayments.reduce((s, p) => s + p.amountPaid, 0);
+    const customerWalletFloat = users.reduce((s, u) => s + (u.walletPoints || 0), 0);
+    const billingSummary = this.getPartnerBillingSummary();
+
+    return {
+      kpis: {
+        totalSalons: salons.length,
+        liveCitiesCount: liveCities.length,
+        liveCities,
+        totalCustomers: Math.max(users.filter((u) => u.role === 'CUSTOMER').length, 1),
+        totalBookings: bookings.length,
+        pendingBookings: bookings.filter((b) => b.bookingStatus === 'ASSIGNED').length,
+        completedBookings: bookings.filter((b) => b.bookingStatus === 'COMPLETED').length,
+        totalGmvInr: totalGmv,
+        subscriptionRevenueInr: subscriptionRevenue,
+        customerWalletFloatInr: customerWalletFloat,
+        salonWalletPoolInr: salonPayoutWallet,
+        salonTotalWithdrawnInr: salonTotalWithdrawn,
+        openTickets: supportTickets.filter((t) => t.status === 'OPEN').length,
+        safetyAlerts: safetyReports.length,
+      },
+      salons: salons.map((s) => ({
+        ...s,
+        subscriptionPlan: billingSummary.planLabel,
+        subscriptionExpiresAt: billingSummary.expiresAtFormatted,
+        subscriptionDaysRemaining: billingSummary.daysRemaining,
+        subscriptionLocked: billingSummary.isExpired,
+      })),
+      bookings,
+      walletTransactions,
+      paymentLogs,
+      salonMembershipPayments,
+      supportTickets,
+      safetyReports,
+    };
+  },
+
+  adminOnboardSalon(payload: {
+    name: string;
+    ownerName: string;
+    ownerMobile: string;
+    city: string;
+    address: string;
+    offersHomeVisit?: boolean;
+  }): Salon {
+    const newSalon: Salon = {
+      id: ++nextId,
+      zoneId: 1,
+      name: payload.name,
+      ownerName: payload.ownerName,
+      ownerMobile: payload.ownerMobile,
+      logoUrl: payload.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'BS',
+      offersHomeVisit: Boolean(payload.offersHomeVisit ?? true),
+      genderType: 'UNISEX',
+      address: payload.address,
+      city: payload.city.trim(),
+      lat: 28.6139,
+      lng: 77.209,
+      ratingAvg: 5.0,
+      reviewCount: 1,
+      openingTime: '09:00',
+      closingTime: '21:00',
+      customerPhotos: [],
+    };
+    salons.unshift(newSalon);
+    return newSalon;
+  },
+
+  adminCloseTicket(ticketId: number) {
+    const t = supportTickets.find((x) => x.id === ticketId);
+    if (!t) return null;
+    t.status = 'CLOSED';
+    return t;
+  },
+
   rateSalon(salonId: number, rating: number): Salon | null {
     const s = salons.find((x) => x.id === salonId);
     if (!s) return null;

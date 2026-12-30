@@ -18,6 +18,8 @@ async function bootstrap() {
   app.use('/api/v1', apiRouter);
 
   const previewPath = path.resolve(__dirname, '../../docs/barbar_ui_preview.html');
+  const adminPath = path.resolve(__dirname, '../../docs/barbar_admin.html');
+
   app.get('/', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     if (fs.existsSync(previewPath)) {
@@ -25,6 +27,15 @@ async function bootstrap() {
       return;
     }
     res.json({ name: 'Barbar API', version: '1.0.0', docs: '/api/v1/health' });
+  });
+
+  app.get('/admin', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (fs.existsSync(adminPath)) {
+      res.sendFile(adminPath);
+      return;
+    }
+    res.status(404).json({ success: false, message: 'Super Admin dashboard not found' });
   });
 
   app.listen(env.port, '0.0.0.0', () => {
