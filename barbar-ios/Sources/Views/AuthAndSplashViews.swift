@@ -62,24 +62,25 @@ struct SplashView: View {
             }
             .scaleEffect(scale)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 14)
+                    RoundedRectangle(cornerRadius: 10)
                         .fill(BarbarTheme.navy)
-                        .frame(width: 44, height: 44)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(BarbarTheme.goldBright, lineWidth: 2))
+                        .frame(width: 34, height: 34)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(BarbarTheme.goldBright, lineWidth: 1.5))
                     Image(systemName: "scissors")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundColor(BarbarTheme.goldBright)
                         .rotationEffect(.degrees(snip ? -12 : 12))
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Barbar")
-                        .font(.system(size: 38, weight: .black))
+                    Text("BARBAR")
+                        .font(.system(size: 24, weight: .black))
+                        .tracking(3.2)
                         .foregroundColor(BarbarTheme.navy)
                     RoundedRectangle(cornerRadius: 4)
                         .fill(BarbarTheme.goldBright)
-                        .frame(width: scale >= 1.0 ? 120 : 0, height: 3.5)
+                        .frame(width: scale >= 1.0 ? 118 : 0, height: 2.5)
                         .animation(.easeOut(duration: 0.75), value: scale)
                 }
             }

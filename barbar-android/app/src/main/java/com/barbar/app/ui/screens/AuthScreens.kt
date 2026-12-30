@@ -162,35 +162,35 @@ fun SplashScreen(onFinished: () -> Unit) {
             Spacer(Modifier.height(20.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
                     color = BarbarNavy,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(2.dp, BarbarGoldBright),
-                    modifier = Modifier.size(44.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.5.dp, BarbarGoldBright),
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Default.ContentCut,
                             contentDescription = "Barbar",
                             tint = BarbarGoldBright,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
                 Column {
                     Text(
-                        text = "Barbar",
+                        text = "BARBAR",
                         color = BarbarNavy,
-                        fontSize = 38.sp,
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = (-1).sp
+                        letterSpacing = 3.sp
                     )
                     Box(
                         modifier = Modifier
-                            .width((124f * progress.value).dp)
-                            .height(3.5.dp)
+                            .width((118f * progress.value).dp)
+                            .height(2.5.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(BarbarGoldBright)
                     )
