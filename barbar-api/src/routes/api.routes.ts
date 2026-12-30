@@ -850,11 +850,22 @@ apiRouter.post('/payments/razorpay/order', async (req, res) => {
   res.status(201).json(order);
 });
 
-apiRouter.post('/payments/razorpay/verify', (req, res) => {
-  const { orderId, paymentId, signature, planCycle = 'MONTHLY' } = req.body as {
+apiRouter.post('/payments/razorpay/verify', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+  const {
+    orderId,
+    paymentId,
+    signature,
+    purpose = 'SALON_SUBSCRIPTION',
+    amountInr = 0,
+    method = 'UPI',
+    planCycle = 'MONTHLY',
+  } = req.body as {
     orderId?: string;
     paymentId?: string;
     signature?: string;
+    purpose?: 'WALLET_TOPUP' | 'BOOKING_ONLINE' | 'CUSTOMER_MEMBERSHIP' | 'SALON_SUBSCRIPTION';
+    amountInr?: number;
+    method?: string;
     planCycle?: 'MONTHLY' | 'YEARLY';
   };
   if (!orderId || !paymentId || !signature) {
@@ -863,11 +874,69 @@ apiRouter.post('/payments/razorpay/verify', (req, res) => {
   }
   const valid = verifyRazorpayPaymentSignature(orderId, paymentId, signature);
   if (!valid) {
-    res.status(400).json({ success: false, message: 'Invalid Razorpay payment signature' });
+    const log = store.recordPaymentAttempt({
+      orderId,
+      paymentId,
+      purpose,
+      amountInr: Number(amountInr || 0),
+      method,
+      status: 'FAILED',
+      failureReason: 'Invalid Razorpay HMAC signature',
+    });
+    res.status(400).json({ success: false, status: 'FAILED', message: 'Invalid Razorpay payment signature', paymentLog: log });
     return;
   }
-  const settled = store.chargeRazorpayAutoPay(undefined, planCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY');
-  res.json({ success: true, verified: true, orderId, paymentId, ...settled });
+
+  const log = store.recordPaymentAttempt({
+    orderId,
+    paymentId,
+    purpose,
+    amountInr: Number(amountInr || 0),
+    method,
+    status: 'SUCCESS',
+  });
+
+  let extra: Record<string, unknown> = {};
+  if (purpose === 'WALLET_TOPUP' && Number(amountInr) > 0) {
+    extra = { wallet: store.addCustomerWalletBalance(req.auth?.userId || 1, Math.round(Number(amountInr)), method) };
+  } else if (purpose === 'SALON_SUBSCRIPTION') {
+    extra = store.chargeRazorpayAutoPay(undefined, planCycle === 'YEARLY' ? 'YEARLY' : 'MONTHLY');
+  }
+  broadcastEvent('razorpay_payment_success', log);
+  res.json({ success: true, verified: true, status: 'SUCCESS', orderId, paymentId, paymentLog: log, ...extra });
+});
+
+apiRouter.post('/payments/razorpay/status', (req, res) => {
+  const {
+    orderId = `order_Rzp${Date.now()}`,
+    purpose = 'WALLET_TOPUP',
+    amountInr = 0,
+    method = 'UPI',
+    status = 'CANCELLED',
+    failureReason = 'Cancelled by user',
+  } = req.body as {
+    orderId?: string;
+    purpose?: 'WALLET_TOPUP' | 'BOOKING_ONLINE' | 'CUSTOMER_MEMBERSHIP' | 'SALON_SUBSCRIPTION';
+    amountInr?: number;
+    method?: string;
+    status?: 'FAILED' | 'CANCELLED';
+    failureReason?: string;
+  };
+  const resolved = status === 'FAILED' ? 'FAILED' : 'CANCELLED';
+  const log = store.recordPaymentAttempt({
+    orderId,
+    purpose,
+    amountInr: Number(amountInr || 0),
+    method,
+    status: resolved,
+    failureReason,
+  });
+  broadcastEvent(resolved === 'FAILED' ? 'razorpay_payment_failed' : 'razorpay_payment_cancelled', log);
+  res.status(200).json({ success: true, status: resolved, paymentLog: log });
+});
+
+apiRouter.get('/payments/history', (_req, res) => {
+  res.json({ success: true, payments: store.listPaymentHistory() });
 });
 
 apiRouter.post('/salons/:id/reviews', (req, res) => {

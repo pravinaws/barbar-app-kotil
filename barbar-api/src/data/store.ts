@@ -215,6 +215,18 @@ const walletTransactions: Array<{
   },
 ];
 
+const paymentLogs: Array<{
+  id: number;
+  orderId: string;
+  paymentId: string | null;
+  purpose: 'WALLET_TOPUP' | 'BOOKING_ONLINE' | 'CUSTOMER_MEMBERSHIP' | 'SALON_SUBSCRIPTION';
+  amountInr: number;
+  method: string;
+  status: 'SUCCESS' | 'FAILED' | 'CANCELLED';
+  failureReason?: string | null;
+  createdAt: string;
+}> = [];
+
 let salonTotalWithdrawn = 0;
 
 const salonSlotSchedules: SlotSchedule[] = [
@@ -1496,6 +1508,34 @@ export const store = {
     };
     walletTransactions.unshift(txn);
     return { txn, wallet: this.getSalonWallet(1) };
+  },
+
+  recordPaymentAttempt(entry: {
+    orderId: string;
+    paymentId?: string | null;
+    purpose: 'WALLET_TOPUP' | 'BOOKING_ONLINE' | 'CUSTOMER_MEMBERSHIP' | 'SALON_SUBSCRIPTION';
+    amountInr: number;
+    method: string;
+    status: 'SUCCESS' | 'FAILED' | 'CANCELLED';
+    failureReason?: string | null;
+  }) {
+    const rec = {
+      id: ++nextId,
+      orderId: entry.orderId,
+      paymentId: entry.paymentId || null,
+      purpose: entry.purpose,
+      amountInr: entry.amountInr,
+      method: entry.method,
+      status: entry.status,
+      failureReason: entry.failureReason || null,
+      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+    };
+    paymentLogs.unshift(rec);
+    return rec;
+  },
+
+  listPaymentHistory() {
+    return paymentLogs;
   },
 
   rateSalon(salonId: number, rating: number): Salon | null {

@@ -331,6 +331,20 @@ CREATE TABLE IF NOT EXISTS salon_subscriptions (
   CONSTRAINT fk_sub_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Razorpay Payment Attempts & Receipts (Success / Failed / Cancelled across all flows)
+CREATE TABLE IF NOT EXISTS payment_transactions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id VARCHAR(80) NOT NULL,
+  payment_id VARCHAR(80) NULL,
+  purpose ENUM('WALLET_TOPUP', 'BOOKING_ONLINE', 'CUSTOMER_MEMBERSHIP', 'SALON_SUBSCRIPTION') NOT NULL,
+  amount_inr DECIMAL(10, 2) NOT NULL,
+  method VARCHAR(40) NOT NULL DEFAULT 'UPI',
+  status ENUM('SUCCESS', 'FAILED', 'CANCELLED') NOT NULL,
+  failure_reason VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_pay_status (status, created_at DESC)
+) ENGINE=InnoDB;
+
 -- Real-Time INR Wallet Ledger (Customer Top-Up / Pay to Salon + Salon Earnings / Withdraw to UPI/Bank)
 CREATE TABLE IF NOT EXISTS wallet_transactions (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
