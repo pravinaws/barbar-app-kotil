@@ -193,3 +193,48 @@ struct SalonCatalogView: View {
         }
     }
 }
+
+struct SalonStoreProfileView: View {
+    @EnvironmentObject var vm: BarbarViewModel
+    @State private var name = ""
+    @State private var ownerName = ""
+    @State private var ownerMobile = ""
+    @State private var address = ""
+    @State private var city = ""
+    @State private var offersHome = true
+
+    var body: some View {
+        Form {
+            Section("Store & Owner Details") {
+                TextField("Salon Name", text: $name)
+                TextField("Owner Name", text: $ownerName)
+                TextField("Owner Mobile", text: $ownerMobile).keyboardType(.numberPad)
+                TextField("Address", text: $address)
+                TextField("City (Updates Live Cities)", text: $city)
+                Toggle("Show Home Visit Icon (🏠)", isOn: $offersHome)
+                Button("Save & Sync Store Profile") {
+                    vm.saveSalonStoreProfile(name: name, ownerName: ownerName, ownerMobile: ownerMobile, address: address, city: city, offersHomeVisit: offersHome)
+                }
+                .font(.subheadline.bold())
+                .foregroundColor(BarbarTheme.navy)
+            }
+
+            Section("Schedule & Time Slots") {
+                ForEach(vm.slots.indices, id: \.self) { idx in
+                    Toggle(vm.slots[idx].time, isOn: $vm.slots[idx].enabled)
+                }
+            }
+        }
+        .navigationTitle("Store Profile & Slots")
+        .onAppear {
+            if let s = vm.salons.first {
+                name = s.name
+                ownerName = s.ownerName ?? ""
+                ownerMobile = s.ownerMobile ?? ""
+                address = s.address
+                city = s.city
+                offersHome = s.offersHomeVisit ?? true
+            }
+        }
+    }
+}

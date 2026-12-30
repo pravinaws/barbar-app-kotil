@@ -58,6 +58,30 @@ struct SalonDashboardView: View {
                         kpiBox("Tally", "₹\(Int(vm.dailyTally.reduce(0) { $0 + $1.amount }))")
                     }
 
+                    NavigationLink { SalonStoreProfileView() } label: {
+                        HStack {
+                            Image(systemName: "storefront.fill").foregroundColor(BarbarTheme.navy)
+                            Text("Edit Store Profile & Schedule Slots").font(.subheadline.bold()).foregroundColor(BarbarTheme.navy)
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(BarbarTheme.textMuted)
+                        }
+                        .padding(14)
+                        .background(Color.white)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(BarbarTheme.border))
+                    }
+
+                    NavigationLink { SalonRenewalView() } label: {
+                        HStack {
+                            Image(systemName: "creditcard.fill").foregroundColor(BarbarTheme.gold)
+                            Text("Partner Billing & Subscription Renewal").font(.subheadline.bold()).foregroundColor(BarbarTheme.navy)
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(BarbarTheme.textMuted)
+                        }
+                        .padding(14)
+                        .background(BarbarTheme.goldTint)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(BarbarTheme.goldBorder))
+                    }
+
                     Button("Logout Salon Partner", role: .destructive) { vm.logout() }
                         .font(.subheadline.bold())
                         .frame(maxWidth: .infinity)

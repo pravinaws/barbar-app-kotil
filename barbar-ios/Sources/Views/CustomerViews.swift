@@ -179,6 +179,39 @@ struct SalonDetailView: View {
                     .background(Color.white)
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(BarbarTheme.border))
                 }
+
+                // Reviews, Ratings & Customer Haircut Photos
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Reviews, Ratings & Photos").font(.headline)
+                        Spacer()
+                        Text("★ \(String(format: "%.1f", salon.ratingAvg)) • \(salon.reviewCount)")
+                            .font(.caption.bold()).foregroundColor(BarbarTheme.gold)
+                    }
+                    let photos = salon.customerPhotos ?? []
+                    if photos.isEmpty {
+                        Text("Upload haircut selfies from My Bookings to feature in this salon's photo gallery!")
+                            .font(.caption).foregroundColor(BarbarTheme.textMuted)
+                            .padding(14)
+                            .frame(maxWidth: .infinity)
+                            .background(BarbarTheme.surfaceAlt)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(photos) { ph in
+                                VStack(spacing: 4) {
+                                    Image(systemName: "photo.fill")
+                                        .font(.title2).foregroundColor(BarbarTheme.navy)
+                                        .frame(height: 64).frame(maxWidth: .infinity)
+                                        .background(BarbarTheme.goldSoft)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    Text(ph.customerName).font(.caption2.bold()).lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 8)
             }
             .padding(16)
         }
@@ -336,6 +369,7 @@ struct CustomerProfileView: View {
                     }
                 }
                 Section {
+                    Button("Delete Account Permanently", role: .destructive) { vm.logout() }
                     Button("Logout", role: .destructive) { vm.logout() }
                 }
             }

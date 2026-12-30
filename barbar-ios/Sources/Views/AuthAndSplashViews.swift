@@ -4,18 +4,61 @@ struct SplashView: View {
     let onFinished: () -> Void
     @State private var scale: CGFloat = 0.72
     @State private var snip = false
+    @State private var headBob = false
 
     var body: some View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
                     .fill(BarbarTheme.goldSoft)
-                    .frame(width: 124, height: 124)
-                    .overlay(Circle().stroke(BarbarTheme.goldBorder, lineWidth: 3))
+                    .frame(width: 136, height: 136)
+                    .overlay(Circle().stroke(BarbarTheme.goldBorder, lineWidth: 3.5))
+
+                // Smiling Man Haircut + Animated Snipping Scissors Canvas
+                Canvas { ctx, size in
+                    let w = size.width
+                    let h = size.height
+                    let bob: CGFloat = headBob ? -2.5 : 1.5
+
+                    // Neck & Collar
+                    ctx.fill(Path(roundedRect: CGRect(x: w*0.41, y: h*0.70 + bob, width: w*0.18, height: h*0.12), cornerRadius: 5), with: .color(Color(hex: 0xFBBF8A)))
+                    ctx.fill(Path(roundedRect: CGRect(x: w*0.30, y: h*0.79 + bob, width: w*0.40, height: h*0.13), cornerRadius: 10), with: .color(BarbarTheme.navy))
+
+                    // Face
+                    ctx.fill(Path(roundedRect: CGRect(x: w*0.30, y: h*0.33 + bob, width: w*0.40, height: h*0.40), cornerRadius: w*0.18), with: .color(Color(hex: 0xFCD5B4)))
+
+                    // Styled Hair
+                    var hair = Path()
+                    hair.move(to: CGPoint(x: w*0.29, y: h*0.46 + bob))
+                    hair.addCurve(to: CGPoint(x: w*0.71, y: h*0.46 + bob), control1: CGPoint(x: w*0.32, y: h*0.20 + bob), control2: CGPoint(x: w*0.68, y: h*0.20 + bob))
+                    hair.addQuadCurve(to: CGPoint(x: w*0.29, y: h*0.46 + bob), control: CGPoint(x: w*0.50, y: h*0.37 + bob))
+                    ctx.fill(hair, with: .color(BarbarTheme.navy))
+
+                    // Happy Smiling Eyes
+                    let stroke = StrokeStyle(lineWidth: 2.6, lineCap: .round)
+                    var leftEye = Path()
+                    leftEye.move(to: CGPoint(x: w*0.38, y: h*0.51 + bob))
+                    leftEye.addQuadCurve(to: CGPoint(x: w*0.45, y: h*0.51 + bob), control: CGPoint(x: w*0.415, y: h*0.46 + bob))
+                    ctx.stroke(leftEye, with: .color(BarbarTheme.navy), style: stroke)
+
+                    var rightEye = Path()
+                    rightEye.move(to: CGPoint(x: w*0.55, y: h*0.51 + bob))
+                    rightEye.addQuadCurve(to: CGPoint(x: w*0.62, y: h*0.51 + bob), control: CGPoint(x: w*0.585, y: h*0.46 + bob))
+                    ctx.stroke(rightEye, with: .color(BarbarTheme.navy), style: stroke)
+
+                    // Happy Smile
+                    var smile = Path()
+                    smile.move(to: CGPoint(x: w*0.41, y: h*0.60 + bob))
+                    smile.addQuadCurve(to: CGPoint(x: w*0.59, y: h*0.60 + bob), control: CGPoint(x: w*0.50, y: h*0.70 + bob))
+                    ctx.stroke(smile, with: .color(BarbarTheme.navy), style: stroke)
+                }
+                .frame(width: 112, height: 112)
+
                 Image(systemName: "scissors")
-                    .font(.system(size: 48, weight: .bold))
-                    .foregroundColor(BarbarTheme.navy)
-                    .rotationEffect(.degrees(snip ? -14 : 14))
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(BarbarTheme.gold)
+                    .rotationEffect(.degrees(snip ? -16 : 16))
+                    .offset(x: 26, y: -32)
             }
             .scaleEffect(scale)
 
@@ -31,6 +74,7 @@ struct SplashView: View {
         .onAppear {
             withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) { scale = 1.0 }
             withAnimation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true)) { snip = true }
+            withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) { headBob = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { onFinished() }
         }
     }
