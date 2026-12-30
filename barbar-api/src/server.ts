@@ -19,6 +19,7 @@ async function bootstrap() {
 
   const previewPath = path.resolve(__dirname, '../../docs/barbar_ui_preview.html');
   app.get('/', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     if (fs.existsSync(previewPath)) {
       res.sendFile(previewPath);
       return;
