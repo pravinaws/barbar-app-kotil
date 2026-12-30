@@ -830,18 +830,18 @@ class BarbarViewModel : ViewModel() {
 
     fun claimReferralBonus() {
         _uiState.update { state ->
-            val updatedPts = state.user.walletPoints + 100
+            val updatedPts = state.user.walletPoints + 50
             state.copy(
                 user = state.user.copy(walletPoints = updatedPts),
-                snackbarMessage = "+100 BCP added! Use 100 BCP for 10% OFF your salon haircut."
+                snackbarMessage = "+₹50 added to your INR Wallet! Pay directly at any salon."
             )
         }
         pushNotification(
             channelId = BarbarNotificationHelper.CHANNEL_REFERRALS,
             serviceMode = "AT_SALON",
             category = "PROMOTIONS",
-            title = "Referral Reward Credited (+100 BCP)",
-            body = "Your friend joined via your referral link! Use 100 BCP for 10% OFF your next salon haircut."
+            title = "Referral Reward Credited (+₹50)",
+            body = "Your friend joined via your referral link! ₹50 added to your INR Wallet."
         )
         viewModelScope.launch { runCatching { ApiClient.service.claimReferral() } }
     }

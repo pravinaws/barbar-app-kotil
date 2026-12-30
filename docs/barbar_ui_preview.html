@@ -545,20 +545,20 @@
     function shareReferralLink() {
       const link = 'https://barbar.app/ref/BARB5914';
       if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {});
-      showToast('Referral link copied! Share on WhatsApp to earn +₹100 INR Wallet cash.');
+      showToast('Referral link copied! Share on WhatsApp to earn +₹50 INR Wallet cash.');
     }
 
     function simulateReferralJoin() {
-      state.walletPoints = (state.walletPoints || 0) + 100;
-      state.customerWalletTxns.unshift({ id: Date.now(), type: 'CREDIT', amount: 100, ref: 'REF_BONUS', desc: 'Friend Joined Referral Cash Reward', date: 'Just now' });
+      state.walletPoints = (state.walletPoints || 0) + 50;
+      state.customerWalletTxns.unshift({ id: Date.now(), type: 'CREDIT', amount: 50, ref: 'REF_BONUS50', desc: 'Friend Joined Referral Cash Bonus (+₹50)', date: 'Just now' });
       state.notifications.unshift({
         id: Date.now(), mode: 'AT_SALON', cat: 'PROMOTIONS',
-        title: 'Referral Reward (+₹100 INR Wallet)',
-        body: 'Friend joined via your referral link! ₹100 added to your INR Wallet for any salon booking.'
+        title: 'Referral Reward (+₹50 INR Wallet)',
+        body: 'Friend joined via your referral link! ₹50 added to your INR Wallet for any salon booking.'
       });
-      showAndroidPush('Referral Reward (+₹100 INR)', '₹100 credited to your INR Wallet — pay directly at any salon!');
+      showAndroidPush('Referral Reward (+₹50 INR)', '₹50 credited to your INR Wallet — pay directly at any salon!');
       persistAndBroadcast('referral_credited');
-      showToast('+₹100 credited to your INR Wallet!');
+      showToast('+₹50 credited to your INR Wallet!');
       render();
     }
 
@@ -1058,7 +1058,7 @@
           ['tab_at_home', 'At Home Services'],
           ['tab_at_salon', 'Nearby Salons'], ['cart', `My Cart (${cartCount()})`], ['bookings', `My Bookings (${state.bookings.length})`],
           ['tab_profile', 'My Profile'], ['membership', 'Membership Plan'], ['notifications', `Notifications (${state.notifications.length})`],
-          ['settings', 'Settings'], ['refer_earn', 'Refer & Earn (₹100)'], ['support_tickets', 'Help & Support'],
+          ['settings', 'Settings'], ['refer_earn', 'Refer & Earn (₹50)'], ['support_tickets', 'Help & Support'],
           ['safety_emergency', 'Safety Emergency'], ['delete_account', 'Delete Account']
         ].map(mkBtn).join('');
       } else if (state.loggedInRole === 'SALON_OWNER') {
@@ -1781,7 +1781,7 @@
               <div class="text-xs uppercase tracking-wider text-amber-200 font-semibold">Your INR Wallet Balance</div>
               <div class="text-3xl font-extrabold tracking-tight">₹${state.walletPoints || 0}</div>
               <div class="inline-block px-3 py-1 rounded-full bg-white/15 text-[11px] font-semibold">
-                Earn +₹100 INR Cash per Friend • Pay Directly at Any Salon
+                Earn +₹50 INR Cash per Referral • Pay Directly at Any Salon
               </div>
             </div>
 
@@ -1789,8 +1789,8 @@
             <div class="p-3.5 rounded-2xl bg-gray-50 border border-gray-100 space-y-2 text-xs text-gray-700">
               <div class="font-bold text-[#111111]">How it works</div>
               <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">1</span><span>Share your referral link with friends</span></div>
-              <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">2</span><span>Earn <strong>+₹100</strong> instant INR Wallet cash when they join</span></div>
-              <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">3</span><span>Use 100 BCP for 10% OFF &amp; verify via haircut selfie</span></div>
+              <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">2</span><span>Earn <strong>+₹50</strong> instant INR Wallet cash per referral</span></div>
+              <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">3</span><span>Pay directly from your INR Wallet at any salon booking</span></div>
             </div>
 
             <!-- Copyable Referral Link Box -->
@@ -1815,7 +1815,7 @@
               </button>
 
               <button onclick="simulateReferralJoin()" class="w-full py-2.5 px-4 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-bold text-xs hover:bg-[#FEF3C7] active:scale-[0.99] transition cursor-pointer flex items-center justify-center gap-1.5">
-                <span>+ Simulate Friend Joined (+100 BCP)</span>
+                <span>+ Simulate Friend Joined (+₹50 INR Wallet)</span>
               </button>
             </div>
           </div>`;

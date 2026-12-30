@@ -1154,18 +1154,28 @@ export const store = {
     return true;
   },
 
-  // --- REFERRAL BCP CREDIT & HAIRCUT SELFIE DISCOUNT SETTLEMENT ---
+  // --- CUSTOMER REFERRAL (+₹50 INR WALLET) & HAIRCUT SELFIE PAYOUT SETTLEMENT ---
   creditReferralBcp(userId: number): User | null {
     const u = users.find((x) => x.id === userId) || users[0];
     if (!u) return null;
-    u.walletPoints += 100;
+    u.walletPoints += 50;
+    walletTransactions.unshift({
+      id: ++nextId,
+      ownerType: 'CUSTOMER',
+      ownerId: u.id,
+      txnType: 'CREDIT',
+      amountInr: 50,
+      referenceId: `REF_${Date.now().toString().slice(-6)}`,
+      description: 'Customer Referral Cash Bonus (+₹50)',
+      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+    });
     notifications.unshift({
       id: ++nextId,
       userId: u.id,
       serviceMode: 'AT_SALON',
       category: 'PROMOTIONS',
-      title: 'Referral Reward Credited (+100 BCP)',
-      body: 'Your friend joined via your referral link! Use 100 BCP for 10% OFF your next salon haircut.',
+      title: 'Referral Reward Credited (+₹50)',
+      body: 'Your friend joined via your referral link! ₹50 added to your INR Wallet — pay directly at any salon.',
       isRead: false,
       createdAt: new Date().toISOString(),
     });

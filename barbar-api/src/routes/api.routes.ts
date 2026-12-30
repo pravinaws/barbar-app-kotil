@@ -707,15 +707,15 @@ apiRouter.post('/partner/wallet/withdraw', requireActiveSalonSubscription, (req,
   });
 });
 
-// --- REFERRAL ₹100 INR WALLET CREDIT & HAIRCUT SELFIE PAYOUT SETTLEMENT ---
+// --- CUSTOMER REFERRAL (+₹50 INR WALLET) & HAIRCUT SELFIE PAYOUT SETTLEMENT ---
 apiRouter.post('/referrals/claim', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
   const user = store.creditReferralBcp(req.auth?.userId || 1);
   if (!user) {
     res.status(404).json({ success: false, message: 'User not found' });
     return;
   }
-  broadcastEvent('referral_credited', { userId: user.id, walletPoints: user.walletPoints });
-  res.json({ success: true, user, message: '+100 BCP added! Use 100 BCP for 10% OFF salon haircut.' });
+  broadcastEvent('referral_credited', { userId: user.id, walletPoints: user.walletPoints, rewardInr: 50 });
+  res.json({ success: true, user, message: '+₹50 added to your INR Wallet! Pay directly at any salon.' });
 });
 
 apiRouter.post('/bookings/:id/selfie', (req, res) => {
