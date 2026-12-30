@@ -9,10 +9,12 @@ struct SalonPartnerTabView: View {
                 .tabItem { Label("Dashboard", systemImage: "square.grid.2x2.fill") }
             SalonBookingsView()
                 .tabItem { Label("Bookings", systemImage: "calendar") }
+            SalonDailyTallyView()
+                .tabItem { Label("Tally", systemImage: "list.bullet.rectangle") }
+            SalonCatalogView()
+                .tabItem { Label("Catalog", systemImage: "bag.fill") }
             SalonWalletView()
-                .tabItem { Label("INR Wallet", systemImage: "indianrupeesign.circle.fill") }
-            SalonRenewalView()
-                .tabItem { Label("Renewal", systemImage: "creditcard.fill") }
+                .tabItem { Label("Wallet", systemImage: "indianrupeesign.circle.fill") }
         }
         .tint(BarbarTheme.navy)
     }

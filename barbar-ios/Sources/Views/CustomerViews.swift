@@ -8,6 +8,8 @@ struct CustomerTabView: View {
         TabView {
             CustomerHomeView()
                 .tabItem { Label("Home", systemImage: "house.fill") }
+            CustomerAtHomeView()
+                .tabItem { Label("At Home", systemImage: "scissors") }
             CustomerSalonsView()
                 .tabItem { Label("Salons", systemImage: "storefront.fill") }
             CustomerWalletReferralView()
@@ -167,7 +169,11 @@ struct SalonDetailView: View {
                             Text("\(svc.durationMins) mins • ₹\(Int(svc.memberPrice))").font(.caption).foregroundColor(BarbarTheme.textMuted)
                         }
                         Spacer()
-                        Text("₹\(Int(svc.basePrice))").font(.subheadline.bold()).foregroundColor(BarbarTheme.navy)
+                        Button("ADD") { vm.addToCart(service: svc, mode: "AT_SALON") }
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(BarbarTheme.navy).foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .padding(12)
                     .background(Color.white)

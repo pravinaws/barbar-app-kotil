@@ -45,6 +45,16 @@ final class BarbarViewModel: ObservableObject {
         DailyTallyEntryDto(id: 902, entryDate: "2026-12-30", entryTime: "11:05 AM", gender: "MALE", serviceName: "Beard Trim & Shape", amount: 199, paymentMode: "UPI")
     ]
 
+    @Published var cart: [(service: ServiceDto, qty: Int, mode: String)] = []
+    @Published var products: [(id: Int, name: String, desc: String, price: Int, discountPct: Int, active: Bool)] = [
+        (1, "Argan Matte Hair Wax (100g)", "Strong natural hold with zero shine", 349, 10, true),
+        (2, "Cedarwood Beard Growth Oil", "Nourishing botanical oil", 299, 15, true)
+    ]
+    @Published var slots: [(time: String, enabled: Bool)] = [
+        ("09:30 AM", true), ("10:30 AM", true), ("11:30 AM", true),
+        ("01:00 PM", true), ("02:30 PM", false), ("04:00 PM", true), ("05:30 PM", true)
+    ]
+
     @Published var salonIsOpen = true
     @Published var salonPlanType = "FREE_TRIAL" // FREE_TRIAL | MONTHLY | YEARLY
     @Published var salonDaysRemaining = 30
@@ -211,5 +221,100 @@ final class BarbarViewModel: ObservableObject {
         salonPlanType = cycle
         salonDaysRemaining = cycle == "YEARLY" ? 365 : 30
         showToast("Renewed \(salonPlanLabel) • Expires \(salonPlanExpiresFormatted)")
+    }
+
+    // MARK: - Cart, Checkout, Tally, Catalog & Store Profile
+    var cartCount: Int { cart.reduce(0) { $0 + $1.qty } }
+
+    func addToCart(service: ServiceDto, mode: String) {
+        if let first = cart.first, first.mode != mode { cart.removeAll() }
+        if let idx = cart.firstIndex(where: { $0.service.id == service.id }) {
+            cart[idx].qty += 1
+        } else {
+            cart.append((service, 1, mode))
+        }
+        showToast("\(service.name) added to Cart (\(cartCount))")
+    }
+
+    func updateCartQty(serviceId: Int, delta: Int) {
+        guard let idx = cart.firstIndex(where: { $0.service.id == serviceId }) else { return }
+        cart[idx].qty += delta
+        if cart[idx].qty <= 0 { cart.remove(at: idx) }
+    }
+
+    func placeBooking(slot: String, paymentMode: String) {
+        guard !cart.isEmpty else { return }
+        let mode = cart[0].mode
+        let svcSub = cart.reduce(0.0) { $0 + $1.service.basePrice * Double($1.qty) }
+        let visitFee = mode == "AT_HOME" ? (cart.map { $0.service.homeVisitCharge ?? 0 }.max() ?? 0) : 0
+        let total = svcSub + visitFee
+        if paymentMode == "WALLET" && Double(user.walletPoints) < total {
+            showToast("Insufficient INR Wallet (₹\(user.walletPoints)). Add ₹\(Int(total) - user.walletPoints) first.")
+            return
+        }
+        let code = "BRB\(Int.random(in: 100000...999999))"
+        let otp = "\(Int.random(in: 1000...9999))"
+        let targetSalon = localSalons.first ?? salons.first
+        let items = cart.map { BookingItemDto(serviceId: $0.service.id, serviceName: $0.service.name, unitPrice: $0.service.basePrice, quantity: $0.qty) }
+        let newBooking = BookingDto(
+            id: Int(Date().timeIntervalSince1970),
+            bookingCode: code,
+            serviceMode: mode,
+            salonId: targetSalon?.id,
+            salonName: targetSalon?.name,
+            addressSnapshot: "\(selectedLocationTitle), \(selectedCity)",
+            appointmentDate: "2026-12-30",
+            slotTime: slot,
+            serviceOtp: otp,
+            otpVerified: false,
+            totalAmount: total,
+            paymentMode: paymentMode,
+            bookingStatus: "CONFIRMED",
+            selfieUploaded: false,
+            selfiePhotos: [],
+            items: items
+        )
+        bookings.insert(newBooking, at: 0)
+        if paymentMode == "WALLET" {
+            let paid = Int(total)
+            user.walletPoints = max(0, user.walletPoints - paid)
+            salonWalletBalance += paid
+            customerWalletTxns.insert(WalletTransactionDto(id: Int(Date().timeIntervalSince1970) + 1, ownerType: "CUSTOMER", txnType: "DEBIT", amountInr: paid, referenceId: code, description: "Paid to \(targetSalon?.name ?? "Salon")", createdAt: "Just now"), at: 0)
+            salonWalletTxns.insert(WalletTransactionDto(id: Int(Date().timeIntervalSince1970) + 2, ownerType: "SALON", txnType: "CREDIT", amountInr: paid, referenceId: code, description: "Customer INR Wallet Payment (\(code))", createdAt: "Just now"), at: 0)
+        }
+        cart.removeAll()
+        let maskedOwner = maskPhoneNumber(targetSalon?.ownerMobile ?? "")
+        showToast("Booking \(code) confirmed • WhatsApp sent to +91 \(maskedOwner)")
+    }
+
+    func addTallyEntry(gender: String, serviceName: String, amount: Double, paymentMode: String) {
+        guard amount > 0 else { return }
+        let fmt = DateFormatter()
+        fmt.dateFormat = "hh:mm a"
+        dailyTally.insert(DailyTallyEntryDto(id: Int(Date().timeIntervalSince1970), entryDate: "2026-12-30", entryTime: fmt.string(from: Date()), gender: gender, serviceName: serviceName, amount: amount, paymentMode: paymentMode), at: 0)
+        showToast("Added ₹\(Int(amount)) (\(serviceName)) to Daily Tally")
+    }
+
+    func addSalonProduct(name: String, desc: String, price: Int, discountPct: Int) {
+        guard !name.isEmpty, price > 0 else { return }
+        products.insert((Int(Date().timeIntervalSince1970), name, desc, price, discountPct, true), at: 0)
+        showToast("\(name) listed for sale!")
+    }
+
+    func addSalonService(name: String, desc: String, price: Double, mins: Int, atHome: Bool, homeCharge: Double) {
+        guard !name.isEmpty, price > 0 else { return }
+        services.insert(ServiceDto(id: Int(Date().timeIntervalSince1970), categoryName: "Salon Service", name: name, description: desc.isEmpty ? "Salon grooming service" : desc, durationMins: mins, basePrice: price, memberPrice: (price * 0.8).rounded(), homeVisitCharge: atHome ? homeCharge : 0, serviceMode: atHome ? "BOTH" : "AT_SALON"), at: 0)
+        showToast("\(name) added to catalog!")
+    }
+
+    func saveSalonStoreProfile(name: String, ownerName: String, ownerMobile: String, address: String, city: String, offersHomeVisit: Bool) {
+        guard !salons.isEmpty else { return }
+        salons[0].name = name
+        salons[0].ownerName = ownerName
+        salons[0].ownerMobile = ownerMobile
+        salons[0].address = address
+        salons[0].city = city
+        salons[0].offersHomeVisit = offersHomeVisit
+        showToast("Salon profile synced & live cities updated!")
     }
 }
