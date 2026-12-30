@@ -1,0 +1,35 @@
+name: Build Barbar iOS (SwiftUI)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'barbar-ios/**'
+      - '.github/workflows/ios-build.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Barbar.xcodeproj
+        working-directory: barbar-ios
+        run: xcodegen generate
+
+      - name: Build iOS App for Simulator (No Codesign)
+        working-directory: barbar-ios
+        run: |
+          xcodebuild \
+            -project Barbar.xcodeproj \
+            -scheme Barbar \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
