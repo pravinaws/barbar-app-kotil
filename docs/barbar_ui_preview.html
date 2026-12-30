@@ -1947,56 +1947,88 @@
         const txns = state.customerWalletTxns || [];
         body.innerHTML = stickyHeader('Wallet & Referral', 'tab_profile') + `
           <div class="p-4 space-y-4 text-xs">
-            <!-- Main INR Wallet Balance -->
-            <div class="rounded-2xl sky-barber-pattern text-white p-5 shadow-md space-y-1.5">
-              <div class="text-[11px] uppercase tracking-wider text-amber-200 font-bold">Main INR Wallet Balance</div>
-              <div class="text-3xl font-extrabold tracking-tight">₹${state.walletPoints || 0}</div>
-              <div class="text-[11px] text-amber-100/90">Add money or earn +₹50 per referral directly into your main balance. Pay at any salon!</div>
+            <!-- Main INR Wallet Balance Hero -->
+            <div class="rounded-2xl sky-barber-pattern text-white p-4 shadow-md space-y-2.5">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-[10px] uppercase tracking-wider text-amber-200 font-bold">Main INR Wallet Balance</div>
+                  <div class="text-3xl font-extrabold tracking-tight mt-0.5 leading-none">₹${state.walletPoints || 0}</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-xl bg-white/15 border border-white/20 text-amber-200 font-bold text-[10px] shrink-0">INR • Instant</span>
+              </div>
+              <div class="text-[11px] text-amber-100/90 leading-relaxed pt-1 border-t border-white/15">
+                Add balance via Razorpay or earn <strong>+₹50 per referral</strong> straight into your main balance.
+              </div>
             </div>
 
             <!-- Add Money via Razorpay -->
-            <div class="p-3.5 rounded-2xl bg-white border border-gray-200 space-y-2.5 shadow-sm">
-              <div class="font-bold text-sm text-[#0F172A]">+ Add Money to Main Balance</div>
-              <div class="grid grid-cols-3 gap-2">
-                ${[200, 500, 1000].map(a => `<button onclick="addCustomerWalletMoney(${a})" class="py-2 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-extrabold cursor-pointer hover:bg-[#FEF3C7]">+₹${a}</button>`).join('')}
+            <div class="p-3.5 rounded-2xl bg-white border border-gray-200 space-y-3 shadow-sm">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#0F172A]">Add Money</span>
+                <span class="text-[10px] font-semibold text-gray-400">via Razorpay</span>
               </div>
-              <div class="flex gap-2">
-                <input id="addWalletAmt" type="number" placeholder="Custom amount (₹)" class="flex-1 bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#0F172A]" />
-                <button onclick="addCustomerWalletMoney()" class="px-4 py-2 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer shrink-0">Add ₹</button>
+              <div class="grid grid-cols-3 gap-2">
+                ${[200, 500, 1000].map(a => `<button onclick="addCustomerWalletMoney(${a})" class="py-2 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-extrabold text-center cursor-pointer hover:bg-[#FEF3C7] transition">+₹${a}</button>`).join('')}
+              </div>
+              <div class="flex items-center gap-2">
+                <input id="addWalletAmt" type="number" placeholder="Enter custom amount (₹)" class="min-w-0 flex-1 bg-white border border-gray-300 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-[#0F172A]" />
+                <button onclick="addCustomerWalletMoney()" class="px-4 py-2.5 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer shrink-0">Add ₹</button>
               </div>
             </div>
 
             <!-- Refer & Earn (Under Wallet -> Credits Main Balance) -->
             <div class="p-3.5 rounded-2xl sky-soft-pattern border border-[#FDE68A] space-y-3 shadow-sm">
               <div class="flex items-center justify-between gap-2">
-                <div class="font-bold text-sm text-[#0F172A]">🎁 Refer &amp; Earn (+₹50 / Referral)</div>
-                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">→ Main Balance</span>
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-8 h-8 rounded-xl bg-[#0F172A] text-[#FCD34D] flex items-center justify-center shrink-0">${svg.gift}</span>
+                  <div class="min-w-0">
+                    <div class="font-bold text-sm text-[#0F172A] leading-tight truncate">Refer &amp; Earn</div>
+                    <div class="text-[11px] text-[#B45309] font-semibold leading-tight mt-0.5">+₹50 per successful referral</div>
+                  </div>
+                </div>
+                <span class="px-2 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-bold text-[10px] shrink-0">→ Main Bal</span>
               </div>
-              <div class="text-gray-700 leading-relaxed">Share your referral link with friends. When a friend joins successfully, <strong>₹50</strong> is credited straight to your <strong>Main INR Wallet Balance</strong>!</div>
-              <div class="flex items-center gap-2 p-2 pl-3 rounded-xl bg-white border border-gray-300">
-                <span class="font-mono text-[#0F172A] truncate flex-1">https://barbar.app/ref/BARB5914</span>
-                <button onclick="shareReferralLink()" class="px-2.5 py-1 rounded-lg bg-[#FEF3C7] text-[#0F172A] font-bold cursor-pointer shrink-0">Copy</button>
+
+              <div class="flex items-center gap-2 p-2 pl-3 rounded-xl bg-white border border-gray-200">
+                <span class="font-mono text-[11px] text-[#0F172A] truncate flex-1">https://barbar.app/ref/BARB5914</span>
+                <button onclick="shareReferralLink()" class="px-3 py-1.5 rounded-lg bg-[#FEF3C7] text-[#0F172A] font-bold text-[11px] hover:bg-[#FDE68A] cursor-pointer shrink-0">Copy</button>
               </div>
+
               <div class="grid grid-cols-2 gap-2">
-                <button onclick="shareReferralLink()" class="py-2.5 px-3 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer">Share Link</button>
-                <button onclick="shareReferralLink()" class="py-2.5 px-3 rounded-xl bg-white border border-[#86EFAC] text-[#15803D] font-bold cursor-pointer">WhatsApp Invite</button>
+                <button onclick="shareReferralLink()" class="py-2.5 px-3 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer flex items-center justify-center gap-1.5">
+                  <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
+                  <span>Share Link</span>
+                </button>
+                <button onclick="shareReferralLink()" class="py-2.5 px-3 rounded-xl bg-white border border-[#86EFAC] text-[#15803D] font-bold cursor-pointer flex items-center justify-center gap-1.5">
+                  <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 20l1.65-3.8A9 9 0 1112 21a8.96 8.96 0 01-4.35-1.12L3 20z"/></svg>
+                  <span>WhatsApp</span>
+                </button>
               </div>
-              <button onclick="simulateReferralJoin()" class="w-full py-2.5 px-3 rounded-xl bg-white border border-[#FCD34D] text-[#0F172A] font-bold cursor-pointer hover:bg-[#FEF3C7]">
-                + Simulate Successful Referral (+₹50 to Main Balance)
+
+              <button onclick="simulateReferralJoin()" class="w-full py-2.5 px-3 rounded-xl bg-white border border-[#FCD34D] text-[#0F172A] font-bold cursor-pointer hover:bg-[#FEF3C7] text-center">
+                + Simulate Friend Joined (+₹50 to Main Balance)
               </button>
             </div>
 
             <!-- Wallet Transactions -->
             <div class="space-y-2">
-              <div class="font-bold text-sm text-[#111111]">Wallet Transactions (${txns.length})</div>
-              ${txns.map(t => `
-                <div class="p-3 rounded-xl border border-gray-200 bg-white flex items-center justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="font-bold text-[#111111] truncate">${t.desc}</div>
-                    <div class="text-[10px] text-gray-500 font-mono mt-0.5">${t.ref} • ${t.date}</div>
-                  </div>
-                  <span class="font-extrabold text-sm shrink-0 ${t.type==='CREDIT' ? 'text-emerald-600' : 'text-red-600'}">${t.type==='CREDIT' ? '+' : '−'}₹${t.amount}</span>
-                </div>`).join('')}
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#111111]">Wallet Transactions</span>
+                <span class="text-[11px] font-semibold text-gray-400">${txns.length} entries</span>
+              </div>
+              <div class="space-y-2">
+                ${txns.map(t => `
+                  <div class="p-3 rounded-xl border border-gray-200 bg-white flex items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                      <span class="w-8 h-8 rounded-xl flex items-center justify-center font-extrabold text-sm shrink-0 ${t.type==='CREDIT' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}">${t.type==='CREDIT' ? '+' : '−'}</span>
+                      <div class="min-w-0 flex-1">
+                        <div class="font-bold text-[#111111] truncate">${t.desc}</div>
+                        <div class="text-[10px] text-gray-500 font-mono mt-0.5 truncate">${t.ref} • ${t.date}</div>
+                      </div>
+                    </div>
+                    <span class="font-extrabold text-sm shrink-0 ${t.type==='CREDIT' ? 'text-emerald-600' : 'text-red-600'}">${t.type==='CREDIT' ? '+' : '−'}₹${t.amount}</span>
+                  </div>`).join('')}
+              </div>
             </div>
           </div>`;
       } else if (state.screen === 'partner_wallet') {
