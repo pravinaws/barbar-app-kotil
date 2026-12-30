@@ -62,19 +62,25 @@ struct SplashView: View {
             }
             .scaleEffect(scale)
 
-            HStack(spacing: 1) {
-                ForEach(Array("Barbar".enumerated()), id: \.offset) { idx, ch in
-                    Text(String(ch))
-                        .font(.system(size: 40, weight: .black))
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [BarbarTheme.navy, BarbarTheme.gold, BarbarTheme.navy],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .offset(y: headBob ? (idx % 2 == 0 ? -4 : 2) : (idx % 2 == 0 ? 2 : -4))
-                        .animation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true).delay(Double(idx) * 0.07), value: headBob)
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(BarbarTheme.navy)
+                        .frame(width: 44, height: 44)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(BarbarTheme.goldBright, lineWidth: 2))
+                    Image(systemName: "scissors")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundColor(BarbarTheme.goldBright)
+                        .rotationEffect(.degrees(snip ? -12 : 12))
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Barbar")
+                        .font(.system(size: 38, weight: .black))
+                        .foregroundColor(BarbarTheme.navy)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(BarbarTheme.goldBright)
+                        .frame(width: scale >= 1.0 ? 120 : 0, height: 3.5)
+                        .animation(.easeOut(duration: 0.75), value: scale)
                 }
             }
             Text("Fresh Cuts • Happy Looks ✨")

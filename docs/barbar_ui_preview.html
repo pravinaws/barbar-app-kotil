@@ -19,28 +19,52 @@
     @keyframes snipBot { 0%, 100% { transform: rotate(18deg); } 50% { transform: rotate(-2deg); } }
     @keyframes happyBob { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-3px); } }
     @keyframes sparklePop { 0%, 100% { opacity: 0.25; transform: scale(0.75); } 50% { opacity: 1; transform: scale(1.2); } }
-    @keyframes barbarShimmer {
-      0% { background-position: -200% center; }
-      100% { background-position: 200% center; }
+    @keyframes iconSnip {
+      0%, 100% { transform: rotate(-10deg) scale(1); }
+      50% { transform: rotate(10deg) scale(1.08); }
     }
-    @keyframes letterWave {
-      0% { opacity: 0; transform: translateY(14px) scale(0.8); }
-      55% { opacity: 1; transform: translateY(-5px) scale(1.08); }
-      100% { opacity: 1; transform: translateY(0px) scale(1); }
+    @keyframes underlineSweep {
+      0% { transform: scaleX(0); opacity: 0.3; }
+      60% { transform: scaleX(1); opacity: 1; }
+      100% { transform: scaleX(1); opacity: 1; }
     }
-    .barbar-bold-anim {
+    .barbar-brand-wrap {
       display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .barbar-icon-badge {
+      width: 42px;
+      height: 42px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+      border: 2px solid #F59E0B;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+    }
+    .barbar-icon-badge svg {
+      animation: iconSnip 1.1s ease-in-out infinite;
+    }
+    .barbar-wordmark {
       font-weight: 900;
       letter-spacing: -0.03em;
-    }
-    .barbar-bold-anim span {
+      color: #0F172A;
+      position: relative;
       display: inline-block;
-      background: linear-gradient(110deg, #0F172A 20%, #D97706 45%, #F59E0B 50%, #0F172A 75%);
-      background-size: 240% auto;
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      animation: letterWave 0.65s cubic-bezier(0.22, 1, 0.36, 1) both, barbarShimmer 2.4s linear infinite;
+    }
+    .barbar-wordmark::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -3px;
+      height: 3.5px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #D97706, #F59E0B);
+      transform-origin: left;
+      animation: underlineSweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
     .splash-logo { animation: logoPop 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
     .splash-bar { animation: barFill 2s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
@@ -1423,8 +1447,13 @@
                   <circle cx="76" cy="34" r="2.2" fill="#F59E0B"/>
                 </svg>
               </div>
-              <div class="mt-5 text-4xl barbar-bold-anim">
-                ${'Barbar'.split('').map((ch, idx) => `<span style="animation-delay:${idx * 0.07}s, ${idx * 0.08}s">${ch}</span>`).join('')}
+              <div class="mt-5 barbar-brand-wrap">
+                <span class="barbar-icon-badge">
+                  <svg class="w-5 h-5 text-[#F59E0B]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z"/>
+                  </svg>
+                </span>
+                <span class="text-4xl barbar-wordmark">Barbar</span>
               </div>
               <div class="mt-1 text-xs font-semibold text-[#B45309]">Fresh Cuts • Happy Looks ✨</div>
               <div class="mt-7 w-40 h-1.5 rounded-full bg-[#FEF3C7] overflow-hidden"><div class="splash-bar h-full rounded-full bg-[#0F172A]"></div></div>
@@ -1435,8 +1464,13 @@
         body.innerHTML = `
           <div class="p-6 flex flex-col justify-between min-h-full">
             <div class="pt-4">
-              <div class="text-4xl barbar-bold-anim">
-                ${'Barbar'.split('').map((ch, idx) => `<span style="animation-delay:${idx * 0.06}s, ${idx * 0.08}s">${ch}</span>`).join('')}
+              <div class="barbar-brand-wrap">
+                <span class="barbar-icon-badge">
+                  <svg class="w-5 h-5 text-[#F59E0B]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z"/>
+                  </svg>
+                </span>
+                <span class="text-4xl barbar-wordmark">Barbar</span>
               </div>
               <div class="mt-4 grid grid-cols-2 p-1 rounded-xl bg-gray-100 text-xs font-bold">
                 <button onclick="state.loginRole='CUSTOMER'; render()" class="py-2 rounded-lg cursor-pointer ${!isSalon ? 'bg-[#0F172A] text-white' : 'text-gray-500'}">Customer</button>

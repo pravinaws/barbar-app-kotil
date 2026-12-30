@@ -160,24 +160,39 @@ fun SplashScreen(onFinished: () -> Unit) {
             }
 
             Spacer(Modifier.height(20.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val brand = "Barbar"
-                brand.forEachIndexed { idx, ch ->
-                    val letterBounce by infiniteTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = -5f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(550, delayMillis = idx * 80, easing = FastOutSlowInEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "letter_$idx"
-                    )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = BarbarNavy,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(2.dp, BarbarGoldBright),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Default.ContentCut,
+                            contentDescription = "Barbar",
+                            tint = BarbarGoldBright,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Column {
                     Text(
-                        text = ch.toString(),
-                        color = if (idx % 2 == 0) BarbarNavy else BarbarGold,
-                        fontSize = 40.sp,
+                        text = "Barbar",
+                        color = BarbarNavy,
+                        fontSize = 38.sp,
                         fontWeight = FontWeight.Black,
-                        modifier = Modifier.offset(y = letterBounce.dp)
+                        letterSpacing = (-1).sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width((124f * progress.value).dp)
+                            .height(3.5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(BarbarGoldBright)
                     )
                 }
             }
