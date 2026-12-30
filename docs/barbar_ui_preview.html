@@ -1281,11 +1281,11 @@
       const navEl = document.getElementById('roleNav');
       if (state.loggedInRole === 'CUSTOMER') {
         navEl.innerHTML = [
-          ['tab_home', 'Home'], ['location', 'Select Location'], ['wallet', `INR Wallet (₹${state.walletPoints || 0})`],
+          ['tab_home', 'Home'], ['location', 'Select Location'], ['wallet', `Wallet & Referral (₹${state.walletPoints || 0})`],
           ['tab_at_home', 'At Home Services'],
           ['tab_at_salon', 'Nearby Salons'], ['cart', `My Cart (${cartCount()})`], ['bookings', `My Bookings (${state.bookings.length})`],
           ['tab_profile', 'My Profile'], ['membership', 'Membership Plan'], ['notifications', `Notifications (${state.notifications.length})`],
-          ['settings', 'Settings'], ['refer_earn', 'Refer & Earn (₹50)'], ['support_tickets', 'Help & Support'],
+          ['settings', 'Settings'], ['support_tickets', 'Help & Support'],
           ['safety_emergency', 'Safety Emergency'], ['delete_account', 'Delete Account']
         ].map(mkBtn).join('');
       } else if (state.loggedInRole === 'SALON_OWNER') {
@@ -1831,6 +1831,7 @@
           </div>`;
       } else if (state.screen === 'tab_profile') {
         const menu = [
+          [svg.gift, `Wallet & Referral (₹${state.walletPoints || 0})`, 'wallet'],
           [svg.user, 'Edit Profile', 'edit_profile'],
           [svg.crown, state.activeMembership ? `Membership (${state.activeMembership.name})` : 'Membership Plan', 'membership'],
           [svg.pin, 'Saved Addresses', 'location'],
@@ -1862,9 +1863,9 @@
                 <span class="text-[#0F172A]">${svg.cal}</span>
                 <span class="font-semibold leading-tight">My Bookings</span>
               </button>
-              <button onclick="go('refer_earn')" class="p-3 rounded-xl bg-gray-50 border border-gray-100 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer hover:border-[#FCD34D] transition">
+              <button onclick="go('wallet')" class="p-3 rounded-xl bg-gray-50 border border-gray-100 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer hover:border-[#FCD34D] transition">
                 <span class="text-[#0F172A]">${svg.gift}</span>
-                <span class="font-semibold leading-tight">Refer &amp; Earn</span>
+                <span class="font-semibold leading-tight">Wallet &amp; Refer</span>
               </button>
               <button onclick="go('support_tickets')" class="p-3 rounded-xl bg-gray-50 border border-gray-100 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer hover:border-[#FCD34D] transition">
                 <span class="text-[#0F172A]">${svg.help}</span>
@@ -1927,18 +1928,20 @@
             <label class="flex items-center justify-between py-2 border-b border-gray-100 text-sm"><span>Booking Reminders</span><input type="checkbox" ${state.reminderEnabled?'checked':''} onchange="state.reminderEnabled=this.checked; showToast('Saved')" class="accent-[#0F172A] w-4 h-4" /></label>
             <label class="flex items-center justify-between py-2 border-b border-gray-100 text-sm"><span>Push Notifications</span><input type="checkbox" ${state.notifEnabled?'checked':''} onchange="state.notifEnabled=this.checked; showToast('Saved')" class="accent-[#0F172A] w-4 h-4" /></label>
           </div>`;
-      } else if (state.screen === 'wallet') {
+      } else if (state.screen === 'wallet' || state.screen === 'refer_earn') {
         const txns = state.customerWalletTxns || [];
-        body.innerHTML = stickyHeader('INR Wallet', 'tab_profile') + `
+        body.innerHTML = stickyHeader('Wallet & Referral', 'tab_profile') + `
           <div class="p-4 space-y-4 text-xs">
+            <!-- Main INR Wallet Balance -->
             <div class="rounded-2xl sky-barber-pattern text-white p-5 shadow-md space-y-1.5">
-              <div class="text-[11px] uppercase tracking-wider text-amber-200 font-bold">Available INR Wallet Balance</div>
+              <div class="text-[11px] uppercase tracking-wider text-amber-200 font-bold">Main INR Wallet Balance</div>
               <div class="text-3xl font-extrabold tracking-tight">₹${state.walletPoints || 0}</div>
-              <div class="text-[11px] text-amber-100/90">Pay directly at any Salon or At-Home booking — instant transfer to Salon Wallet.</div>
+              <div class="text-[11px] text-amber-100/90">Add money or earn +₹50 per referral directly into your main balance. Pay at any salon!</div>
             </div>
 
+            <!-- Add Money via Razorpay -->
             <div class="p-3.5 rounded-2xl bg-white border border-gray-200 space-y-2.5 shadow-sm">
-              <div class="font-bold text-sm text-[#0F172A]">+ Add Money to INR Wallet</div>
+              <div class="font-bold text-sm text-[#0F172A]">+ Add Money to Main Balance</div>
               <div class="grid grid-cols-3 gap-2">
                 ${[200, 500, 1000].map(a => `<button onclick="addCustomerWalletMoney(${a})" class="py-2 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-extrabold cursor-pointer hover:bg-[#FEF3C7]">+₹${a}</button>`).join('')}
               </div>
@@ -1948,6 +1951,27 @@
               </div>
             </div>
 
+            <!-- Refer & Earn (Under Wallet -> Credits Main Balance) -->
+            <div class="p-3.5 rounded-2xl sky-soft-pattern border border-[#FDE68A] space-y-3 shadow-sm">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-bold text-sm text-[#0F172A]">🎁 Refer &amp; Earn (+₹50 / Referral)</div>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">→ Main Balance</span>
+              </div>
+              <div class="text-gray-700 leading-relaxed">Share your referral link with friends. When a friend joins successfully, <strong>₹50</strong> is credited straight to your <strong>Main INR Wallet Balance</strong>!</div>
+              <div class="flex items-center gap-2 p-2 pl-3 rounded-xl bg-white border border-gray-300">
+                <span class="font-mono text-[#0F172A] truncate flex-1">https://barbar.app/ref/BARB5914</span>
+                <button onclick="shareReferralLink()" class="px-2.5 py-1 rounded-lg bg-[#FEF3C7] text-[#0F172A] font-bold cursor-pointer shrink-0">Copy</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="shareReferralLink()" class="py-2.5 px-3 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer">Share Link</button>
+                <button onclick="shareReferralLink()" class="py-2.5 px-3 rounded-xl bg-white border border-[#86EFAC] text-[#15803D] font-bold cursor-pointer">WhatsApp Invite</button>
+              </div>
+              <button onclick="simulateReferralJoin()" class="w-full py-2.5 px-3 rounded-xl bg-white border border-[#FCD34D] text-[#0F172A] font-bold cursor-pointer hover:bg-[#FEF3C7]">
+                + Simulate Successful Referral (+₹50 to Main Balance)
+              </button>
+            </div>
+
+            <!-- Wallet Transactions -->
             <div class="space-y-2">
               <div class="font-bold text-sm text-[#111111]">Wallet Transactions (${txns.length})</div>
               ${txns.map(t => `
