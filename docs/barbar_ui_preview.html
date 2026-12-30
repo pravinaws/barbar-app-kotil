@@ -237,7 +237,7 @@
     const SYNC_KEY = 'barbar_realtime_shared_v1';
     const SESSION_KEY = 'barbar_auth_session_v1';
     const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('barbar_realtime') : null;
-    const sharedFields = ['bookings', 'notifications', 'tickets', 'slots', 'products', 'services', 'salons', 'membershipPlans', 'dailyTally', 'salonIsOpen', 'activeMembership', 'walletPoints', 'salonPayoutWallet', 'locationTitle', 'addressLine', 'city', 'isServiceable'];
+    const sharedFields = ['bookings', 'notifications', 'tickets', 'slots', 'products', 'services', 'salons', 'membershipPlans', 'dailyTally', 'salonIsOpen', 'activeMembership', 'walletPoints', 'salonPayoutWallet', 'salonTotalWithdrawn', 'customerWalletTxns', 'salonWalletTxns', 'locationTitle', 'addressLine', 'city', 'isServiceable'];
 
     function saveSession() {
       try {
@@ -453,22 +453,65 @@
       state.cart = state.cart.map(c => c.svc.id === svcId ? { ...c, qty: c.qty + delta } : c).filter(c => c.qty > 0);
       render();
     }
+      if (!state.customerWalletTxns) {
+        state.customerWalletTxns = [{ id: 2001, type: 'CREDIT', amount: 150, ref: 'TXN_WELCOME150', desc: 'Welcome INR Wallet Bonus', date: 'Today' }];
+      }
+      if (!state.salonWalletTxns) {
+        state.salonWalletTxns = [{ id: 2002, type: 'CREDIT', amount: 498, ref: 'BRB804211', desc: 'Booking Payout (BRB804211)', date: 'Today' }];
+      }
+      if (state.salonTotalWithdrawn === undefined) state.salonTotalWithdrawn = 0;
+
+    function addCustomerWalletMoney(customAmt) {
+      const amt = Number(customAmt || document.getElementById('addWalletAmt')?.value || 0);
+      if (!Number.isFinite(amt) || amt <= 0) { showToast('Enter a valid amount in ₹'); return; }
+      const rounded = Math.round(amt);
+      state.walletPoints = (state.walletPoints || 0) + rounded;
+      const ref = 'pay_Rzp' + Math.random().toString(36).substring(2, 9).toUpperCase();
+      state.customerWalletTxns.unshift({ id: Date.now(), type: 'CREDIT', amount: rounded, ref, desc: 'Added INR Balance via UPI', date: 'Just now' });
+      showAndroidPush(`+₹${rounded} Added to INR Wallet`, `Available Wallet Balance: ₹${state.walletPoints} • Ref: ${ref}`);
+      persistAndBroadcast('customer_wallet_credited');
+      showToast(`₹${rounded} added! Wallet Balance: ₹${state.walletPoints}`);
+      render();
+    }
+
+    function withdrawSalonWalletMoney(fullBalance = false) {
+      const avail = state.salonPayoutWallet || 0;
+      const amt = fullBalance ? avail : Number(document.getElementById('wdAmt')?.value || 0);
+      const dest = (document.getElementById('wdDest')?.value || state.razorpayUpiId || 'rajeshsalon@okaxis').trim();
+      if (!Number.isFinite(amt) || amt <= 0) { showToast('Enter a valid withdrawal amount'); return; }
+      if (amt > avail) { showToast(`Insufficient Salon Wallet balance (Available: ₹${avail})`); return; }
+      const rounded = Math.round(amt);
+      state.salonPayoutWallet = Math.max(0, avail - rounded);
+      state.salonTotalWithdrawn = (state.salonTotalWithdrawn || 0) + rounded;
+      const payoutId = 'pout_Rzp' + Math.random().toString(36).substring(2, 9).toUpperCase();
+      state.salonWalletTxns.unshift({ id: Date.now(), type: 'WITHDRAW', amount: rounded, ref: payoutId, desc: `Withdrawn to ${dest}`, date: 'Just now' });
+      showAndroidPush(`💸 ₹${rounded} Withdrawn`, `Transferred to ${dest} • Payout ID: ${payoutId}`);
+      persistAndBroadcast('salon_wallet_withdrawn');
+      showToast(`₹${rounded} withdrawn to ${dest}!`);
+      render();
+    }
+
     function confirmBooking() {
       if (!state.cart.length) return;
       const servicesSubtotal = state.cart.reduce((s, c) => s + unitPrice(c.svc) * c.qty, 0);
       const mode = state.cart[0].mode;
       const homeVisitFee = mode === 'AT_HOME' ? Math.max(...state.cart.map(c => c.svc.homeVisitCharge || 0)) : 0;
       const subtotal = servicesSubtotal + homeVisitFee;
-      const useBcp10 = state.usePoints && state.walletPoints >= 100;
-      const bcpUsed = useBcp10 ? 100 : 0;
-      const discount = useBcp10 ? Math.round(subtotal * 0.10) : 0;
-      const total = Math.max(0, subtotal - discount);
+      const payFromWallet = state.paymentMode === 'WALLET';
+      if (payFromWallet && (state.walletPoints || 0) < subtotal) {
+        showToast(`Insufficient INR Wallet (₹${state.walletPoints || 0}). Add ₹${subtotal - (state.walletPoints || 0)} first!`);
+        return;
+      }
+      const walletPaid = payFromWallet ? subtotal : (state.usePoints ? Math.min(state.walletPoints || 0, subtotal) : 0);
+      const total = subtotal;
+      const dueCashOrUpi = Math.max(0, subtotal - walletPaid);
       const otp = String(Math.floor(1000 + Math.random() * 9000));
       const code = 'BRB' + String(Date.now()).slice(-6);
       const itemSummary = state.cart.map(c => `${c.svc.name} x${c.qty}`).join(', ');
       const bookedSalonObj = state.salons.find(s => s.name === state.selectedSalon) || salonsForCurrentCity()[0] || state.salons[0];
       const ownerName = bookedSalonObj?.ownerName || 'Salon Owner';
       const ownerMobile = bookedSalonObj?.ownerMobile || '9811022334';
+      const maskedOwner = maskMobile(ownerMobile);
       state.bookings.unshift({
         id: Date.now(), code, mode, customer: state.userName || 'Customer',
         place: mode === 'AT_SALON' ? (bookedSalonObj?.name || state.selectedSalon) : state.addressLine,
@@ -476,40 +519,46 @@
         salonOwnerMobile: ownerMobile,
         whatsappAlertSent: true,
         date: '2026-12-30', slot: state.selectedSlot, otp, items: itemSummary,
-        subtotal, homeVisitFee, discount, bcpUsed, total, selfieUploaded: false, payoutStatus: 'PENDING',
-        payment: state.paymentMode, status: 'PENDING'
+        subtotal, homeVisitFee, discount: 0, walletPaid, total, selfieUploaded: false,
+        payoutStatus: walletPaid >= subtotal ? 'SETTLED' : 'PENDING',
+        payment: payFromWallet ? 'INR WALLET' : state.paymentMode, status: 'PENDING'
       });
-      state.walletPoints = Math.max(0, state.walletPoints - bcpUsed);
-      const maskedOwner = maskMobile(ownerMobile);
+      if (walletPaid > 0) {
+        state.walletPoints = Math.max(0, (state.walletPoints || 0) - walletPaid);
+        state.customerWalletTxns.unshift({ id: Date.now() + 1, type: 'DEBIT', amount: walletPaid, ref: code, desc: `Paid to ${bookedSalonObj?.name || 'Salon'} (${code})`, date: 'Just now' });
+        state.salonPayoutWallet = (state.salonPayoutWallet || 0) + walletPaid;
+        state.salonWalletTxns.unshift({ id: Date.now() + 2, type: 'CREDIT', amount: walletPaid, ref: code, desc: `Customer INR Wallet Payment (${code})`, date: 'Just now' });
+      }
       state.notifications.unshift({
         id: Date.now(), mode, cat: 'ORDERS',
         title: `Booking Sent (${code}) • WhatsApp to Salon`,
-        body: `WhatsApp booking alert sent to ${ownerName} (+91 ${maskedOwner}). ${useBcp10 ? `100 BCP (10% OFF = ₹${discount}) applied!` : `Slot: ${state.selectedSlot} • OTP: ${otp}.`}`
+        body: `WhatsApp alert sent to ${ownerName} (+91 ${maskedOwner}). ${walletPaid > 0 ? `₹${walletPaid} paid from INR Wallet directly to Salon Wallet!` : `Pay ₹${dueCashOrUpi} • OTP: ${otp}.`}`
       });
-      showAndroidPush(`💬 WhatsApp Sent → ${ownerName}`, `Booking ${code} (${itemSummary} • ₹${total}) sent to +91 ${maskedOwner}`);
+      showAndroidPush(`💬 WhatsApp Sent → ${ownerName}`, `Booking ${code} • ${walletPaid > 0 ? `₹${walletPaid} paid via INR Wallet` : `₹${total}`} sent to +91 ${maskedOwner}`);
       state.cart = [];
       state.usePoints = false;
       persistAndBroadcast('booking_created');
-      showToast(`Booking ${code} sent via WhatsApp to ${ownerName} (+91 ${maskedOwner})!`);
+      showToast(walletPaid > 0 ? `Paid ₹${walletPaid} from INR Wallet → credited to Salon Wallet!` : `Booking ${code} sent via WhatsApp to ${ownerName} (+91 ${maskedOwner})!`);
       go('bookings');
     }
 
     function shareReferralLink() {
       const link = 'https://barbar.app/ref/BARB5914';
       if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {});
-      showToast('Referral link copied! Share on WhatsApp to earn +100 BCP.');
+      showToast('Referral link copied! Share on WhatsApp to earn +₹100 INR Wallet cash.');
     }
 
     function simulateReferralJoin() {
-      state.walletPoints += 100;
+      state.walletPoints = (state.walletPoints || 0) + 100;
+      state.customerWalletTxns.unshift({ id: Date.now(), type: 'CREDIT', amount: 100, ref: 'REF_BONUS', desc: 'Friend Joined Referral Cash Reward', date: 'Just now' });
       state.notifications.unshift({
         id: Date.now(), mode: 'AT_SALON', cat: 'PROMOTIONS',
-        title: 'Referral Reward (+100 BCP)',
-        body: 'Friend joined via your referral link! Use 100 BCP for 10% OFF your next salon haircut.'
+        title: 'Referral Reward (+₹100 INR Wallet)',
+        body: 'Friend joined via your referral link! ₹100 added to your INR Wallet for any salon booking.'
       });
-      showAndroidPush('Referral Reward (+100 BCP)', 'Friend joined via your referral link! Use 100 BCP for 10% OFF salon cutting.');
+      showAndroidPush('Referral Reward (+₹100 INR)', '₹100 credited to your INR Wallet — pay directly at any salon!');
       persistAndBroadcast('referral_credited');
-      showToast('+100 BCP credited! Use it for 10% OFF salon cutting.');
+      showToast('+₹100 credited to your INR Wallet!');
       render();
     }
 
@@ -1005,10 +1054,11 @@
       const navEl = document.getElementById('roleNav');
       if (state.loggedInRole === 'CUSTOMER') {
         navEl.innerHTML = [
-          ['tab_home', 'Home'], ['location', 'Select Location'], ['tab_at_home', 'At Home Services'],
+          ['tab_home', 'Home'], ['location', 'Select Location'], ['wallet', `INR Wallet (₹${state.walletPoints || 0})`],
+          ['tab_at_home', 'At Home Services'],
           ['tab_at_salon', 'Nearby Salons'], ['cart', `My Cart (${cartCount()})`], ['bookings', `My Bookings (${state.bookings.length})`],
           ['tab_profile', 'My Profile'], ['membership', 'Membership Plan'], ['notifications', `Notifications (${state.notifications.length})`],
-          ['settings', 'Settings'], ['refer_earn', 'Refer & Earn'], ['support_tickets', 'Help & Support'],
+          ['settings', 'Settings'], ['refer_earn', 'Refer & Earn (₹100)'], ['support_tickets', 'Help & Support'],
           ['safety_emergency', 'Safety Emergency'], ['delete_account', 'Delete Account']
         ].map(mkBtn).join('');
       } else if (state.loggedInRole === 'SALON_OWNER') {
@@ -1022,6 +1072,7 @@
         };
         navEl.innerHTML = [
           ['partner_dashboard', 'Dashboard'], ['partner_bookings', `Bookings (${state.bookings.length})`],
+          ['partner_wallet', `Salon INR Wallet (₹${state.salonPayoutWallet || 0})`],
           ['partner_tally', 'Daily Tally'], ['partner_store', 'Catalog (Store & Services)'],
           ['partner_profile_hub', 'Salon Profile & Menu'], ['partner_billing', 'Renew / Partner Billing'],
           ['partner_profile', 'Edit Store Profile & Logo'],
@@ -1213,24 +1264,24 @@
                 </div>
               </div>
 
-              <!-- Customer Savings & Benefits Taken -->
+              <!-- Customer INR Wallet & Savings -->
               <div class="p-3.5 rounded-2xl sky-soft-pattern border border-[#FDE68A] space-y-2.5">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-bold text-[#B45309]">🎉 Your Savings &amp; Benefits</span>
-                  <button onclick="go('refer_earn')" class="text-[11px] font-bold text-[#0F172A] underline cursor-pointer">Earn +100 BCP</button>
+                  <span class="text-xs font-bold text-[#B45309]">💳 Your INR Wallet &amp; Savings</span>
+                  <button onclick="go('wallet')" class="text-[11px] font-bold text-[#0F172A] underline cursor-pointer">+ Add Money</button>
                 </div>
                 <div class="grid grid-cols-3 gap-2 text-center">
+                  <button onclick="go('wallet')" class="p-2 rounded-xl bg-white border border-amber-200 cursor-pointer">
+                    <div class="text-sm font-extrabold text-[#0F172A]">₹${state.walletPoints || 0}</div>
+                    <div class="text-[10px] text-gray-500 font-medium">INR Wallet</div>
+                  </button>
                   <div class="p-2 rounded-xl bg-white border border-amber-200">
                     <div class="text-sm font-extrabold text-green-600">₹${totalSaved}</div>
                     <div class="text-[10px] text-gray-500 font-medium">Total Saved</div>
                   </div>
                   <div class="p-2 rounded-xl bg-white border border-amber-200">
-                    <div class="text-sm font-extrabold text-[#0F172A]">${benefitsTaken}</div>
-                    <div class="text-[10px] text-gray-500 font-medium">Benefits Used</div>
-                  </div>
-                  <div class="p-2 rounded-xl bg-white border border-amber-200">
-                    <div class="text-sm font-extrabold text-[#111111]">${state.walletPoints}</div>
-                    <div class="text-[10px] text-gray-500 font-medium">BCP Wallet</div>
+                    <div class="text-sm font-extrabold text-[#111111]">${benefitsTaken}</div>
+                    <div class="text-[10px] text-gray-500 font-medium">Bookings</div>
                   </div>
                 </div>
               </div>
@@ -1419,9 +1470,9 @@
           ? Math.max(...state.cart.map(c => c.svc.homeVisitCharge || 0))
           : 0;
         const subtotal = servicesSubtotal + homeVisitFee;
-        const canBcp = state.walletPoints >= 100;
-        const bcpDisc = (state.usePoints && canBcp) ? Math.round(subtotal * 0.10) : 0;
-        const total = Math.max(0, subtotal - bcpDisc);
+        const walletBal = state.walletPoints || 0;
+        const total = subtotal;
+        const deficit = Math.max(0, total - walletBal);
         body.innerHTML = stickyHeader(`My Cart (${cartCount()})`, 'tab_home') + `
           <div class="p-4 space-y-4">
             ${!state.cart.length ? `<div class="py-16 text-center text-xs text-gray-500">Your cart is empty. Add At Home or At the Salon services!</div>` : `
@@ -1442,24 +1493,28 @@
                   ${state.slots.filter(s => s.on).map(s => `<button onclick="state.selectedSlot='${s.time}'; render()" class="px-2.5 py-1.5 rounded-lg text-xs border cursor-pointer ${state.selectedSlot===s.time?'bg-[#0F172A] text-white border-[#0F172A]':'border-gray-200'}">${s.time}</button>`).join('')}
                 </div>
               </div>
-              <label class="flex items-center justify-between gap-2 text-xs p-3 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] cursor-pointer">
-                <div>
-                  <div class="font-bold text-[#0F172A]">Use 100 BCP for 10% OFF Salon Cutting</div>
-                  <div class="text-gray-500">Balance: ${state.walletPoints} BCP • Upload haircut selfie after salon accepts</div>
+              <div class="space-y-2 text-xs">
+                <div class="font-bold text-[#111111]">Payment Method</div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <button onclick="state.paymentMode='WALLET'; render()" class="py-2.5 px-2 rounded-xl border font-bold cursor-pointer ${state.paymentMode==='WALLET'?'bg-[#0F172A] text-white border-[#0F172A]':'bg-[#FFFBEB] border-[#FCD34D] text-[#0F172A]'}">INR Wallet<div class="text-[10px] font-semibold opacity-90">₹${walletBal}</div></button>
+                  <button onclick="state.paymentMode='ONLINE'; render()" class="py-2.5 px-2 rounded-xl border font-bold cursor-pointer ${state.paymentMode==='ONLINE'?'bg-[#0F172A] text-white border-[#0F172A]':'bg-white border-gray-200 text-gray-700'}">UPI Online<div class="text-[10px] font-normal opacity-75">Instant</div></button>
+                  <button onclick="state.paymentMode='CASH'; render()" class="py-2.5 px-2 rounded-xl border font-bold cursor-pointer ${state.paymentMode==='CASH'?'bg-[#0F172A] text-white border-[#0F172A]':'bg-white border-gray-200 text-gray-700'}">Cash<div class="text-[10px] font-normal opacity-75">Pay After</div></button>
                 </div>
-                <input type="checkbox" ${state.usePoints && canBcp ? 'checked' : ''} ${canBcp ? '' : 'disabled'} onchange="state.usePoints=this.checked; render()" class="accent-[#0F172A] w-4 h-4 shrink-0" />
-              </label>
-              <div class="flex gap-2 text-xs">
-                <button onclick="state.paymentMode='CASH'; render()" class="flex-1 py-2 rounded-lg border font-semibold cursor-pointer ${state.paymentMode==='CASH'?'bg-[#FEF3C7] border-[#0F172A] text-[#0F172A]':'border-gray-200'}">Cash / Pay After</button>
-                <button onclick="state.paymentMode='ONLINE'; render()" class="flex-1 py-2 rounded-lg border font-semibold cursor-pointer ${state.paymentMode==='ONLINE'?'bg-[#FEF3C7] border-[#0F172A] text-[#0F172A]':'border-gray-200'}">Pay Online (UPI)</button>
+                ${state.paymentMode === 'WALLET' && deficit > 0 ? `
+                  <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-between gap-2">
+                    <span class="text-amber-900 font-semibold">Need ₹${deficit} more in INR Wallet</span>
+                    <button onclick="addCustomerWalletMoney(${deficit})" class="px-2.5 py-1 rounded-lg bg-[#0F172A] text-white font-bold cursor-pointer shrink-0">+ Add ₹${deficit}</button>
+                  </div>` : state.paymentMode === 'WALLET' ? `
+                  <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                    ✓ Instant INR Wallet payment: ₹${total} goes directly to Salon INR Wallet!
+                  </div>` : ''}
               </div>
               <div class="p-3.5 rounded-xl bg-gray-50 space-y-1 text-xs">
                 <div class="flex justify-between"><span>Services Subtotal</span><span>₹${servicesSubtotal}</span></div>
                 ${homeVisitFee ? `<div class="flex justify-between text-[#0F172A] font-medium"><span>Salon Home Visit Charge</span><span>+₹${homeVisitFee}</span></div>` : ''}
-                ${bcpDisc ? `<div class="flex justify-between text-green-600 font-semibold"><span>100 BCP Discount (10% OFF)</span><span>-₹${bcpDisc}</span></div>` : ''}
-                <div class="flex justify-between font-bold text-sm pt-1 border-t border-gray-200"><span>Customer Payable</span><span class="text-[#0F172A]">₹${total}</span></div>
+                <div class="flex justify-between font-bold text-sm pt-1 border-t border-gray-200"><span>Total Payable</span><span class="text-[#0F172A]">₹${total}</span></div>
               </div>
-              <button onclick="confirmBooking()" class="w-full py-3.5 rounded-xl sky-btn-pattern text-white font-bold text-sm shadow-sm cursor-pointer">Book Salon • ₹${total}</button>`}
+              <button onclick="confirmBooking()" class="w-full py-3.5 rounded-xl sky-btn-pattern text-white font-bold text-sm shadow-sm cursor-pointer">${state.paymentMode==='WALLET' ? `Pay ₹${total} from INR Wallet` : `Book Salon • ₹${total}`}</button>`}
           </div>`;
       } else if (state.screen === 'bookings') {
         body.innerHTML = stickyHeader(`My Bookings (${state.bookings.length})`, 'tab_profile') + `
@@ -1571,7 +1626,7 @@
               <div class="w-12 h-12 rounded-full bg-[#FEF3C7] text-[#0F172A] flex items-center justify-center shrink-0">${svg.user}</div>
               <div class="min-w-0 flex-1">
                 <div class="font-bold text-sm text-[#111111] truncate">${state.userName || 'Barbar Member'}</div>
-                <div class="text-xs text-gray-500 mt-0.5">${state.mobile} • <span class="text-[#0F172A] font-bold">${state.walletPoints} BCP</span></div>
+                <div class="text-xs text-gray-500 mt-0.5">${state.mobile} • <span class="text-[#0F172A] font-bold">₹${state.walletPoints || 0} INR Wallet</span></div>
               </div>
               <span class="text-gray-400 text-lg">›</span>
             </div>
@@ -1645,16 +1700,88 @@
             <label class="flex items-center justify-between py-2 border-b border-gray-100 text-sm"><span>Booking Reminders</span><input type="checkbox" ${state.reminderEnabled?'checked':''} onchange="state.reminderEnabled=this.checked; showToast('Saved')" class="accent-[#0F172A] w-4 h-4" /></label>
             <label class="flex items-center justify-between py-2 border-b border-gray-100 text-sm"><span>Push Notifications</span><input type="checkbox" ${state.notifEnabled?'checked':''} onchange="state.notifEnabled=this.checked; showToast('Saved')" class="accent-[#0F172A] w-4 h-4" /></label>
           </div>`;
+      } else if (state.screen === 'wallet') {
+        const txns = state.customerWalletTxns || [];
+        body.innerHTML = stickyHeader('INR Wallet', 'tab_profile') + `
+          <div class="p-4 space-y-4 text-xs">
+            <div class="rounded-2xl sky-barber-pattern text-white p-5 shadow-md space-y-1.5">
+              <div class="text-[11px] uppercase tracking-wider text-amber-200 font-bold">Available INR Wallet Balance</div>
+              <div class="text-3xl font-extrabold tracking-tight">₹${state.walletPoints || 0}</div>
+              <div class="text-[11px] text-amber-100/90">Pay directly at any Salon or At-Home booking — instant transfer to Salon Wallet.</div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-white border border-gray-200 space-y-2.5 shadow-sm">
+              <div class="font-bold text-sm text-[#0F172A]">+ Add Money to INR Wallet</div>
+              <div class="grid grid-cols-3 gap-2">
+                ${[200, 500, 1000].map(a => `<button onclick="addCustomerWalletMoney(${a})" class="py-2 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-extrabold cursor-pointer hover:bg-[#FEF3C7]">+₹${a}</button>`).join('')}
+              </div>
+              <div class="flex gap-2">
+                <input id="addWalletAmt" type="number" placeholder="Custom amount (₹)" class="flex-1 bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#0F172A]" />
+                <button onclick="addCustomerWalletMoney()" class="px-4 py-2 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer shrink-0">Add ₹</button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="font-bold text-sm text-[#111111]">Wallet Transactions (${txns.length})</div>
+              ${txns.map(t => `
+                <div class="p-3 rounded-xl border border-gray-200 bg-white flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-bold text-[#111111] truncate">${t.desc}</div>
+                    <div class="text-[10px] text-gray-500 font-mono mt-0.5">${t.ref} • ${t.date}</div>
+                  </div>
+                  <span class="font-extrabold text-sm shrink-0 ${t.type==='CREDIT' ? 'text-emerald-600' : 'text-red-600'}">${t.type==='CREDIT' ? '+' : '−'}₹${t.amount}</span>
+                </div>`).join('')}
+            </div>
+          </div>`;
+      } else if (state.screen === 'partner_wallet') {
+        const txns = state.salonWalletTxns || [];
+        const earned = txns.filter(t => t.type === 'CREDIT').reduce((s, t) => s + t.amount, 0);
+        const avail = state.salonPayoutWallet || 0;
+        body.innerHTML = stickyHeader('Salon INR Wallet', 'partner_dashboard') + `
+          <div class="p-4 space-y-4 text-xs">
+            <div class="rounded-2xl sky-barber-pattern text-white p-5 shadow-md space-y-2">
+              <div class="text-[11px] uppercase tracking-wider text-amber-200 font-bold">Withdrawable INR Balance</div>
+              <div class="text-3xl font-extrabold tracking-tight">₹${avail}</div>
+              <div class="grid grid-cols-2 gap-2 pt-2 border-t border-white/15 text-[11px]">
+                <div><span class="text-amber-200">Total Earned:</span> <strong>₹${earned}</strong></div>
+                <div><span class="text-amber-200">Withdrawn:</span> <strong>₹${state.salonTotalWithdrawn || 0}</strong></div>
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-white border border-gray-200 space-y-2.5 shadow-sm">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#0F172A]">Withdraw to UPI / Bank</span>
+                <button onclick="withdrawSalonWalletMoney(true)" class="text-[11px] font-bold text-[#B45309] underline cursor-pointer">Full ₹${avail}</button>
+              </div>
+              <input id="wdDest" value="${state.razorpayUpiId || 'rajeshsalon@okaxis'}" placeholder="UPI ID or Bank A/C" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#0F172A]" />
+              <div class="flex gap-2">
+                <input id="wdAmt" type="number" placeholder="Enter amount to withdraw (₹)" class="flex-1 bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#0F172A]" />
+                <button onclick="withdrawSalonWalletMoney(false)" class="px-4 py-2 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer shrink-0">Withdraw</button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="font-bold text-sm text-[#111111]">Payout &amp; Withdrawal Ledger (${txns.length})</div>
+              ${txns.map(t => `
+                <div class="p-3 rounded-xl border border-gray-200 bg-white flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="font-bold text-[#111111] truncate">${t.desc}</div>
+                    <div class="text-[10px] text-gray-500 font-mono mt-0.5">${t.ref} • ${t.date}</div>
+                  </div>
+                  <span class="font-extrabold text-sm shrink-0 ${t.type==='CREDIT' ? 'text-emerald-600' : 'text-[#B45309]'}">${t.type==='CREDIT' ? '+' : '−'}₹${t.amount}</span>
+                </div>`).join('')}
+            </div>
+          </div>`;
       } else if (state.screen === 'refer_earn') {
         body.innerHTML = stickyHeader('Refer & Earn', 'tab_profile') + `
           <div class="p-4 space-y-4">
-            <!-- Hero BCP Wallet Card -->
+            <!-- Hero INR Wallet Card -->
             <div class="rounded-2xl sky-barber-pattern text-white p-5 text-center shadow-md space-y-2">
               <div class="w-12 h-12 mx-auto rounded-2xl bg-white/15 flex items-center justify-center">${svg.gift}</div>
-              <div class="text-xs uppercase tracking-wider text-amber-200 font-semibold">Your BCP Balance</div>
-              <div class="text-3xl font-extrabold tracking-tight">${state.walletPoints} BCP</div>
+              <div class="text-xs uppercase tracking-wider text-amber-200 font-semibold">Your INR Wallet Balance</div>
+              <div class="text-3xl font-extrabold tracking-tight">₹${state.walletPoints || 0}</div>
               <div class="inline-block px-3 py-1 rounded-full bg-white/15 text-[11px] font-semibold">
-                100 BCP = 10% OFF on Salon Haircut Bookings
+                Earn +₹100 INR Cash per Friend • Pay Directly at Any Salon
               </div>
             </div>
 
@@ -1662,7 +1789,7 @@
             <div class="p-3.5 rounded-2xl bg-gray-50 border border-gray-100 space-y-2 text-xs text-gray-700">
               <div class="font-bold text-[#111111]">How it works</div>
               <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">1</span><span>Share your referral link with friends</span></div>
-              <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">2</span><span>Earn <strong>+100 BCP</strong> when your friend joins</span></div>
+              <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">2</span><span>Earn <strong>+₹100</strong> instant INR Wallet cash when they join</span></div>
               <div class="flex items-center gap-2.5"><span class="w-5 h-5 rounded-full bg-[#FEF3C7] text-[#0F172A] font-bold flex items-center justify-center shrink-0">3</span><span>Use 100 BCP for 10% OFF &amp; verify via haircut selfie</span></div>
             </div>
 
@@ -1767,9 +1894,9 @@
               <input type="checkbox" ${state.salonIsOpen ? 'checked' : ''} onchange="state.salonIsOpen=this.checked; render()" class="accent-[#0F172A] w-5 h-5 cursor-pointer" />
             </div>
             <div class="grid grid-cols-3 gap-2 text-center">
-              <div class="p-3 rounded-xl bg-gray-50"><div class="text-xs text-gray-500">Bookings</div><div class="text-lg font-extrabold text-[#0F172A]">${state.bookings.length}</div></div>
-              <div class="p-3 rounded-xl bg-[#FEF3C7]"><div class="text-xs text-[#B45309]">Payout Wallet</div><div class="text-lg font-extrabold text-[#0F172A]">₹${state.salonPayoutWallet || 0}</div></div>
-              <div class="p-3 rounded-xl bg-green-50"><div class="text-xs text-green-700">Today Tally</div><div class="text-lg font-extrabold text-green-700">₹${tallyToday}</div></div>
+              <button onclick="go('partner_bookings')" class="p-3 rounded-xl bg-gray-50 cursor-pointer"><div class="text-xs text-gray-500">Bookings</div><div class="text-lg font-extrabold text-[#0F172A]">${state.bookings.length}</div></button>
+              <button onclick="go('partner_wallet')" class="p-3 rounded-xl bg-[#FEF3C7] border border-[#FCD34D] cursor-pointer"><div class="text-xs text-[#B45309] font-bold">INR Wallet ›</div><div class="text-lg font-extrabold text-[#0F172A]">₹${state.salonPayoutWallet || 0}</div></button>
+              <button onclick="go('partner_tally')" class="p-3 rounded-xl bg-green-50 cursor-pointer"><div class="text-xs text-green-700">Today Tally</div><div class="text-lg font-extrabold text-green-700">₹${tallyToday}</div></button>
             </div>
             <div class="space-y-2.5 pt-1">
               <div class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Quick Actions</div>

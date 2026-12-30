@@ -165,7 +165,8 @@ export interface Booking {
   selfiePhotos?: string[];
   salonPayoutStatus?: 'PENDING' | 'SETTLED';
   totalAmount: number;
-  paymentMode: 'ONLINE' | 'CASH';
+  paymentMode: 'WALLET' | 'ONLINE' | 'CASH';
+  walletAmountPaid?: number;
   bookingStatus: 'CONFIRMED' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
   items: BookingItem[];
   createdAt: string;

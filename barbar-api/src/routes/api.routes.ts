@@ -666,7 +666,48 @@ apiRouter.delete('/partner/tally/:id', (req, res) => {
   res.json({ success: true });
 });
 
-// --- REFERRAL BCP CREDIT & HAIRCUT SELFIE PAYOUT SETTLEMENT ---
+// --- REAL-TIME INR WALLET (CUSTOMER TOP-UP/PAY + SALON EARNINGS/WITHDRAW) ---
+apiRouter.get('/wallet/me', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ success: true, ...store.getCustomerWallet(req.auth?.userId || 1) });
+});
+
+apiRouter.post('/wallet/add', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
+  const amount = Number(req.body.amount);
+  const method = String(req.body.method || 'UPI');
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 50000) {
+    res.status(400).json({ success: false, message: 'Enter a valid amount between ₹1 and ₹50,000' });
+    return;
+  }
+  const result = store.addCustomerWalletBalance(req.auth?.userId || 1, Math.round(amount), method);
+  broadcastEvent('customer_wallet_credited', result);
+  res.status(201).json({ success: true, ...result, message: `₹${Math.round(amount)} added to your INR Wallet!` });
+});
+
+apiRouter.get('/partner/wallet', (_req, res) => {
+  res.json({ success: true, ...store.getSalonWallet(1) });
+});
+
+apiRouter.post('/partner/wallet/withdraw', requireActiveSalonSubscription, (req, res) => {
+  const amount = Number(req.body.amount);
+  const destination = String(req.body.destination || 'rajeshsalon@okaxis').trim();
+  if (!Number.isFinite(amount) || amount <= 0 || !destination) {
+    res.status(400).json({ success: false, message: 'Valid withdrawal amount and UPI/Bank destination are required' });
+    return;
+  }
+  const result = store.withdrawSalonWallet(Math.round(amount), destination);
+  if ('error' in result) {
+    res.status(400).json({ success: false, message: result.error });
+    return;
+  }
+  broadcastEvent('salon_wallet_withdrawn', result);
+  res.status(201).json({
+    success: true,
+    ...result,
+    message: `₹${Math.round(amount)} withdrawn to ${destination} (Payout ID: ${result.txn.referenceId})`,
+  });
+});
+
+// --- REFERRAL ₹100 INR WALLET CREDIT & HAIRCUT SELFIE PAYOUT SETTLEMENT ---
 apiRouter.post('/referrals/claim', optionalAuth, (req: AuthenticatedRequest, res: Response) => {
   const user = store.creditReferralBcp(req.auth?.userId || 1);
   if (!user) {

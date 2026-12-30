@@ -1042,6 +1042,29 @@ class BarbarViewModel : ViewModel() {
         return kotlin.math.round(monthly * 12.0 * 0.70).toInt() // 30% OFF yearly plan
     }
 
+    fun addCustomerWalletBalance(amountInr: Int, method: String = "UPI") {
+        if (amountInr <= 0) return
+        _uiState.update { state ->
+            state.copy(
+                user = state.user.copy(walletPoints = state.user.walletPoints + amountInr),
+                snackbarMessage = "₹$amountInr added to your INR Wallet via $method!"
+            )
+        }
+        viewModelScope.launch {
+            runCatching { ApiClient.service.addCustomerWalletBalance(mapOf("amount" to amountInr, "method" to method)) }
+        }
+    }
+
+    fun withdrawSalonWallet(amountInr: Int, destination: String) {
+        if (amountInr <= 0 || destination.isBlank()) return
+        _uiState.update { state ->
+            state.copy(snackbarMessage = "₹$amountInr withdrawn to $destination!")
+        }
+        viewModelScope.launch {
+            runCatching { ApiClient.service.withdrawSalonWallet(mapOf("amount" to amountInr, "destination" to destination)) }
+        }
+    }
+
     fun renewSalonSubscription(planCycle: String) {
         val days = if (planCycle == "YEARLY") 365 else 30
         val expDate = formatPlanExpiryDate(days)

@@ -120,6 +120,18 @@ interface BarbarApiService {
     @POST("referrals/claim")
     suspend fun claimReferral(): SimpleResponse
 
+    @GET("wallet/me")
+    suspend fun getCustomerWallet(): Map<String, Any>
+
+    @POST("wallet/add")
+    suspend fun addCustomerWalletBalance(@Body body: Map<String, Any>): SimpleResponse
+
+    @GET("partner/wallet")
+    suspend fun getSalonWallet(): Map<String, Any>
+
+    @POST("partner/wallet/withdraw")
+    suspend fun withdrawSalonWallet(@Body body: Map<String, Any>): SimpleResponse
+
     @POST("bookings/{id}/selfie")
     suspend fun uploadHaircutSelfie(@Path("id") id: Long, @Body body: Map<String, @JvmSuppressWildcards Any>): SimpleResponse
 

@@ -331,6 +331,20 @@ CREATE TABLE IF NOT EXISTS salon_subscriptions (
   CONSTRAINT fk_sub_salon FOREIGN KEY (salon_id) REFERENCES salons(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Real-Time INR Wallet Ledger (Customer Top-Up / Pay to Salon + Salon Earnings / Withdraw to UPI/Bank)
+CREATE TABLE IF NOT EXISTS wallet_transactions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  owner_type ENUM('CUSTOMER', 'SALON') NOT NULL,
+  owner_id BIGINT UNSIGNED NOT NULL,
+  txn_type ENUM('CREDIT', 'DEBIT', 'WITHDRAW') NOT NULL,
+  amount_inr DECIMAL(10, 2) NOT NULL,
+  reference_id VARCHAR(80) NOT NULL,
+  description VARCHAR(255) NOT NULL,
+  destination VARCHAR(160) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_wallet_owner (owner_type, owner_id, created_at DESC)
+) ENGINE=InnoDB;
+
 -- Customer Uploaded Haircut Photos Displayed on Salon Reviews & Photos Gallery
 CREATE TABLE IF NOT EXISTS salon_customer_photos (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

@@ -182,6 +182,41 @@ const salonMembershipPayments: Array<{
   },
 ];
 
+const walletTransactions: Array<{
+  id: number;
+  ownerType: 'CUSTOMER' | 'SALON';
+  ownerId: number;
+  txnType: 'CREDIT' | 'DEBIT' | 'WITHDRAW';
+  amountInr: number;
+  referenceId: string;
+  description: string;
+  destination?: string;
+  createdAt: string;
+}> = [
+  {
+    id: 2001,
+    ownerType: 'CUSTOMER',
+    ownerId: 1,
+    txnType: 'CREDIT',
+    amountInr: 150,
+    referenceId: 'TXN_WELCOME150',
+    description: 'Welcome INR Wallet Bonus',
+    createdAt: '2026-12-29 10:00',
+  },
+  {
+    id: 2002,
+    ownerType: 'SALON',
+    ownerId: 1,
+    txnType: 'CREDIT',
+    amountInr: 498,
+    referenceId: 'BRB804211',
+    description: 'Booking Payout (BRB804211)',
+    createdAt: '2026-12-29 14:30',
+  },
+];
+
+let salonTotalWithdrawn = 0;
+
 const salonSlotSchedules: SlotSchedule[] = [
   { slotTime: '09:30 AM', isEnabled: true },
   { slotTime: '10:30 AM', isEnabled: true },
@@ -575,16 +610,23 @@ export const store = {
       appointmentDate: string;
       slotTime: string;
       items: BookingItem[];
-      paymentMode: 'ONLINE' | 'CASH';
+      paymentMode: 'WALLET' | 'ONLINE' | 'CASH';
       redeemPoints?: number;
     }
   ): Promise<Booking> {
     const subtotal = input.items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-    // 100 BCP = 10% discount on booking (unlocked & settled to salon after haircut selfie)
-    const useBcp10Pct = (input.redeemPoints || 0) >= 100;
-    const pointsRedeemed = useBcp10Pct ? 100 : 0;
-    const discountAmount = useBcp10Pct ? Math.round(subtotal * 0.1) : 0;
-    const totalAmount = Math.max(0, subtotal - discountAmount);
+    const user = users.find((u) => u.id === userId);
+    const walletBalance = user ? user.walletPoints : 0;
+
+    // Pay from Customer INR Wallet (full if paymentMode==='WALLET', or partial walletAmountPaid if redeemPoints passed)
+    let walletAmountPaid = 0;
+    if (input.paymentMode === 'WALLET') {
+      walletAmountPaid = Math.min(walletBalance, subtotal);
+    } else if ((input.redeemPoints || 0) > 0) {
+      walletAmountPaid = Math.min(walletBalance, Number(input.redeemPoints || 0), subtotal);
+    }
+    const discountAmount = 0;
+    const totalAmount = subtotal;
     const serviceOtp = String(Math.floor(1000 + Math.random() * 9000));
     const bookingCode = `BRB${Date.now().toString().slice(-6)}`;
 
@@ -605,7 +647,7 @@ export const store = {
           input.slotTime,
           serviceOtp,
           subtotal,
-          pointsRedeemed,
+          walletAmountPaid,
           totalAmount,
           input.paymentMode,
         ]
@@ -629,7 +671,8 @@ export const store = {
         serviceOtp,
         subtotal,
         discountAmount: 0,
-        pointsRedeemed,
+        pointsRedeemed: walletAmountPaid,
+        walletAmountPaid,
         totalAmount,
         paymentMode: input.paymentMode,
         bookingStatus: 'CONFIRMED',
@@ -638,6 +681,7 @@ export const store = {
       };
     }
 
+    const paidViaWalletNow = walletAmountPaid > 0;
     const booking: Booking = {
       id: ++nextId,
       bookingCode,
@@ -651,10 +695,11 @@ export const store = {
       serviceOtp,
       subtotal,
       discountAmount,
-      pointsRedeemed,
+      pointsRedeemed: walletAmountPaid,
+      walletAmountPaid,
       selfieUploaded: false,
       selfieUrl: null,
-      salonPayoutStatus: 'PENDING',
+      salonPayoutStatus: paidViaWalletNow && walletAmountPaid >= subtotal ? 'SETTLED' : 'PENDING',
       totalAmount,
       paymentMode: input.paymentMode,
       bookingStatus: 'ASSIGNED',
@@ -663,10 +708,30 @@ export const store = {
     };
     bookings.unshift(booking);
 
-    const user = users.find((u) => u.id === userId);
-    if (user) {
-      // Deduct redeemed BCP immediately (100 BCP = 10% discount); cashback awarded on completion
-      user.walletPoints = Math.max(0, user.walletPoints - pointsRedeemed);
+    if (user && walletAmountPaid > 0) {
+      user.walletPoints = Math.max(0, user.walletPoints - walletAmountPaid);
+      walletTransactions.unshift({
+        id: ++nextId,
+        ownerType: 'CUSTOMER',
+        ownerId: user.id,
+        txnType: 'DEBIT',
+        amountInr: walletAmountPaid,
+        referenceId: bookingCode,
+        description: `Paid to ${input.salonName || 'Barbar Salon'} (${bookingCode})`,
+        createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      });
+      // Real-time credit to Salon INR Wallet!
+      salonPayoutWallet += walletAmountPaid;
+      walletTransactions.unshift({
+        id: ++nextId,
+        ownerType: 'SALON',
+        ownerId: input.salonId || 1,
+        txnType: 'CREDIT',
+        amountInr: walletAmountPaid,
+        referenceId: bookingCode,
+        description: `Customer INR Wallet Payment (${bookingCode})`,
+        createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      });
     }
 
     notifications.unshift({
@@ -1342,6 +1407,85 @@ export const store = {
     };
     salonMembershipPayments.unshift(payment);
     return { payment, billing: this.getPartnerBillingSummary() };
+  },
+
+  // --- REAL-TIME INR WALLET (CUSTOMER TOP-UP/PAY + SALON EARNINGS/WITHDRAW) ---
+  getCustomerWallet(userId: number) {
+    const u = users.find((x) => x.id === userId) || users[0];
+    const balanceInr = u ? u.walletPoints : 150;
+    const txns = walletTransactions.filter((t) => t.ownerType === 'CUSTOMER' && (!u || t.ownerId === u.id || t.ownerId === 1));
+    return { balanceInr, currency: 'INR', transactions: txns };
+  },
+
+  addCustomerWalletBalance(userId: number, amountInr: number, method = 'UPI') {
+    let u = users.find((x) => x.id === userId) || users[0];
+    if (!u) {
+      u = {
+        id: userId || 1,
+        mobile: '9876543210',
+        name: 'Barbar Customer',
+        email: '',
+        dob: '',
+        avatarUrl: '',
+        referralCode: 'BARB3210',
+        walletPoints: 150,
+        reminderEnabled: true,
+        notificationsEnabled: true,
+        role: 'CUSTOMER',
+        status: 'ACTIVE',
+      };
+      users.push(u);
+    }
+    u.walletPoints += amountInr;
+    const txn = {
+      id: ++nextId,
+      ownerType: 'CUSTOMER' as const,
+      ownerId: u.id,
+      txnType: 'CREDIT' as const,
+      amountInr,
+      referenceId: `pay_Rzp${Math.random().toString(36).substring(2, 9).toUpperCase()}`,
+      description: `Added INR Wallet Balance via ${method}`,
+      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+    };
+    walletTransactions.unshift(txn);
+    return { balanceInr: u.walletPoints, txn, transactions: this.getCustomerWallet(u.id).transactions };
+  },
+
+  getSalonWallet(salonId = 1) {
+    const txns = walletTransactions.filter((t) => t.ownerType === 'SALON');
+    const totalEarned = txns.filter((t) => t.txnType === 'CREDIT').reduce((s, t) => s + t.amountInr, 0);
+    return {
+      salonId,
+      balanceInr: salonPayoutWallet,
+      totalEarned,
+      totalWithdrawn: salonTotalWithdrawn,
+      currency: 'INR',
+      defaultDestination: salonAutoPayMandate?.instrumentLabel || 'rajeshsalon@okaxis',
+      transactions: txns,
+    };
+  },
+
+  withdrawSalonWallet(amountInr: number, destination: string) {
+    if (amountInr <= 0) return { error: 'Withdrawal amount must be greater than ₹0' };
+    if (amountInr > salonPayoutWallet) {
+      return { error: `Insufficient salon wallet balance (Available: ₹${salonPayoutWallet})` };
+    }
+    salonPayoutWallet -= amountInr;
+    salonTotalWithdrawn += amountInr;
+    const payoutId = `pout_Rzp${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
+    const txn = {
+      id: ++nextId,
+      ownerType: 'SALON' as const,
+      ownerId: 1,
+      txnType: 'WITHDRAW' as const,
+      amountInr,
+      referenceId: payoutId,
+      description: `Withdrawn to ${destination}`,
+      destination,
+      createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+    };
+    walletTransactions.unshift(txn);
+    return { txn, wallet: this.getSalonWallet(1) };
   },
 
   rateSalon(salonId: number, rating: number): Salon | null {
