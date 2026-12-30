@@ -109,11 +109,28 @@ struct LoginView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Barbar")
-                    .font(.system(size: 36, weight: .heavy))
-                    .foregroundColor(BarbarTheme.navy)
-                    .padding(.top, 24)
+            VStack(spacing: 18) {
+                VStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 18)
+                            .fill(BarbarTheme.navy)
+                            .frame(width: 60, height: 60)
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(BarbarTheme.goldBright, lineWidth: 2))
+                            .shadow(color: BarbarTheme.goldSoft, radius: 8)
+                        Image(systemName: "scissors")
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundColor(BarbarTheme.goldBright)
+                    }
+                    Text("BARBAR")
+                        .font(.system(size: 24, weight: .black))
+                        .tracking(3.4)
+                        .foregroundColor(BarbarTheme.navy)
+                    Text("GROOMING • SALON • AT HOME")
+                        .font(.system(size: 10, weight: .bold))
+                        .tracking(2.0)
+                        .foregroundColor(BarbarTheme.gold)
+                }
+                .padding(.top, 36)
 
                 Picker("Role", selection: $selectedRole) {
                     Text("Customer").tag("CUSTOMER")
@@ -122,7 +139,8 @@ struct LoginView: View {
                 .pickerStyle(.segmented)
 
                 Text(selectedRole == "SALON_OWNER" ? "Salon Partner Login" : "Login or Sign Up")
-                    .font(.title3.bold())
+                    .font(.headline.bold())
+                    .multilineTextAlignment(.center)
 
                 TextField("10 Digit Mobile Number", text: $mobile)
                     .keyboardType(.numberPad)
