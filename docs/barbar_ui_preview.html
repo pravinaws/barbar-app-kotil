@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Barbar — Real-Time Interactive Android UI</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <style>
     .phone-scroll::-webkit-scrollbar { width: 4px; }
     .phone-scroll::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 999px; }
@@ -463,87 +464,151 @@
       }
       if (state.salonTotalWithdrawn === undefined) state.salonTotalWithdrawn = 0;
 
-    // --- REAL-TIME RAZORPAY CHECKOUT POPUP (SUCCESS / FAILED / CANCELLED) ---
+    // --- OFFICIAL RAZORPAY CHECKOUT SDK UI (checkout.razorpay.com/v1/checkout.js) ---
+    const RAZORPAY_PUBLIC_KEY = 'rzp_test_Sp0LlL0luv7p8B';
     let rzpSession = null;
 
-    function openRazorpayPopup({ amount, purpose, title, subtitle, defaultMethod = 'UPI', onSuccess }) {
-      const orderId = 'order_Rzp' + Math.random().toString(36).substring(2, 10).toUpperCase();
+    async function openRazorpayPopup({ amount, purpose, title, subtitle, defaultMethod = 'UPI', onSuccess }) {
+      const amtInr = Math.round(Number(amount || 0));
+      if (!amtInr || amtInr <= 0) { showToast('Invalid payment amount'); return; }
+
+      if (typeof window.Razorpay !== 'function') {
+        showToast('Razorpay SDK failed to load. Check internet connection & refresh.');
+        return;
+      }
+
+      // Attempt to create a real Razorpay Order on backend (omit order_id if fallback so official Razorpay UI opens cleanly)
+      let liveOrderId = null;
+      try {
+        const res = await fetch('/api/v1/payments/razorpay/order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amountInr: amtInr, purpose })
+        });
+        const data = await res.json();
+        if (data?.success && data?.source === 'razorpay_live_sandbox' && data?.orderId) {
+          liveOrderId = data.orderId;
+        }
+      } catch {}
+
       rzpSession = {
-        orderId,
-        amount: Math.round(Number(amount || 0)),
+        orderId: liveOrderId || ('rzp_std_' + Date.now()),
+        amount: amtInr,
         purpose,
-        title: title || 'Barbar Checkout',
-        subtitle: subtitle || 'Secure Razorpay Sandbox Payment',
+        title: title || 'Barbar',
+        subtitle: subtitle || 'Barbar Grooming Payment',
         method: defaultMethod,
-        stage: 'CHECKOUT', // CHECKOUT | SUCCESS | FAILED | CANCELLED
+        stage: 'OPENING',
         paymentId: null,
         failureReason: null,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         onSuccess
       };
-      // Notify backend to create real Razorpay order in parallel (non-blocking)
-      fetch('/api/v1/payments/razorpay/order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amountInr: rzpSession.amount, purpose })
-      }).then(r => r.json()).then(d => {
-        if (d?.orderId && rzpSession && rzpSession.stage === 'CHECKOUT') {
-          rzpSession.orderId = d.orderId;
+
+      let settled = false;
+      const options = {
+        key: RAZORPAY_PUBLIC_KEY,
+        amount: amtInr * 100, // paise
+        currency: 'INR',
+        name: 'Barbar',
+        description: `${rzpSession.title} — ${rzpSession.subtitle}`,
+        theme: { color: '#0F172A' },
+        prefill: {
+          name: state.userName || 'Barbar User',
+          email: state.userEmail || 'customer@barbar.app',
+          contact: (state.mobile || '9876543210').replace(/\D/g, '').slice(-10)
+        },
+        notes: { purpose },
+        handler: function (response) {
+          settled = true;
+          const paymentId = response.razorpay_payment_id || ('pay_Rzp' + Date.now());
+          const orderId = response.razorpay_order_id || rzpSession.orderId;
+          const signature = response.razorpay_signature || '';
+
+          if (response.razorpay_order_id && signature) {
+            fetch('/api/v1/payments/razorpay/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                orderId,
+                paymentId,
+                signature,
+                purpose,
+                amountInr: amtInr,
+                method: 'Razorpay'
+              })
+            }).catch(() => {});
+          }
+
+          rzpSession.stage = 'SUCCESS';
+          rzpSession.paymentId = paymentId;
+          rzpSession.orderId = orderId;
+          rzpSession.timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          if (!state.paymentLogs) state.paymentLogs = [];
+          state.paymentLogs.unshift({ id: Date.now(), orderId, paymentId, purpose, amount: amtInr, method: 'Razorpay', status: 'SUCCESS', time: rzpSession.timestamp });
+          if (typeof onSuccess === 'function') {
+            onSuccess({ orderId, paymentId, method: 'Razorpay' });
+          }
           renderRazorpayPopup();
+        },
+        modal: {
+          ondismiss: function () {
+            if (settled) return;
+            settled = true;
+            rzpSession.stage = 'CANCELLED';
+            rzpSession.failureReason = 'Cancelled by user in Razorpay Checkout';
+            rzpSession.timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            if (!state.paymentLogs) state.paymentLogs = [];
+            state.paymentLogs.unshift({ id: Date.now(), orderId: rzpSession.orderId, paymentId: null, purpose, amount: amtInr, method: 'Razorpay', status: 'CANCELLED', reason: rzpSession.failureReason, time: rzpSession.timestamp });
+            fetch('/api/v1/payments/razorpay/status', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ orderId: rzpSession.orderId, purpose, amountInr: amtInr, method: 'Razorpay', status: 'CANCELLED', failureReason: rzpSession.failureReason })
+            }).catch(() => {});
+            renderRazorpayPopup();
+          }
         }
-      }).catch(() => {});
-      renderRazorpayPopup();
-    }
+      };
 
-    function rzpSetMethod(m) {
-      if (!rzpSession) return;
-      rzpSession.method = m;
-      renderRazorpayPopup();
-    }
-
-    function rzpHandleOutcome(outcome, reason) {
-      if (!rzpSession) return;
-      const s = rzpSession;
-      s.timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      if (!state.paymentLogs) state.paymentLogs = [];
-
-      if (outcome === 'SUCCESS') {
-        s.stage = 'SUCCESS';
-        s.paymentId = 'pay_Rzp' + Math.random().toString(36).substring(2, 10).toUpperCase();
-        state.paymentLogs.unshift({ id: Date.now(), orderId: s.orderId, paymentId: s.paymentId, purpose: s.purpose, amount: s.amount, method: s.method, status: 'SUCCESS', time: s.timestamp });
-        if (typeof s.onSuccess === 'function') {
-          s.onSuccess({ orderId: s.orderId, paymentId: s.paymentId, method: s.method });
-        }
-      } else if (outcome === 'FAILED') {
-        s.stage = 'FAILED';
-        s.failureReason = reason || 'Bank declined transaction / UPI PIN error';
-        state.paymentLogs.unshift({ id: Date.now(), orderId: s.orderId, paymentId: null, purpose: s.purpose, amount: s.amount, method: s.method, status: 'FAILED', reason: s.failureReason, time: s.timestamp });
-        fetch('/api/v1/payments/razorpay/status', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderId: s.orderId, purpose: s.purpose, amountInr: s.amount, method: s.method, status: 'FAILED', failureReason: s.failureReason })
-        }).catch(() => {});
-        showAndroidPush('❌ Payment Failed', `₹${s.amount} (${s.method}) failed: ${s.failureReason}`);
-      } else {
-        s.stage = 'CANCELLED';
-        s.failureReason = 'Cancelled by user before completing payment';
-        state.paymentLogs.unshift({ id: Date.now(), orderId: s.orderId, paymentId: null, purpose: s.purpose, amount: s.amount, method: s.method, status: 'CANCELLED', reason: s.failureReason, time: s.timestamp });
-        fetch('/api/v1/payments/razorpay/status', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderId: s.orderId, purpose: s.purpose, amountInr: s.amount, method: s.method, status: 'CANCELLED', failureReason: s.failureReason })
-        }).catch(() => {});
-        showToast('Payment cancelled — no amount deducted.');
+      if (liveOrderId) {
+        options.order_id = liveOrderId;
       }
-      renderRazorpayPopup();
+
+      const rzp = new window.Razorpay(options);
+      rzp.on('payment.failed', function (resp) {
+        settled = true;
+        const errDesc = resp?.error?.description || resp?.error?.reason || 'Payment failed at bank/UPI';
+        const errCode = resp?.error?.code || 'PAYMENT_FAILED';
+        rzpSession.stage = 'FAILED';
+        rzpSession.failureReason = `${errDesc} (${errCode})`;
+        rzpSession.paymentId = resp?.error?.metadata?.payment_id || null;
+        rzpSession.timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (!state.paymentLogs) state.paymentLogs = [];
+        state.paymentLogs.unshift({ id: Date.now(), orderId: rzpSession.orderId, paymentId: rzpSession.paymentId, purpose, amount: amtInr, method: 'Razorpay', status: 'FAILED', reason: rzpSession.failureReason, time: rzpSession.timestamp });
+        fetch('/api/v1/payments/razorpay/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: rzpSession.orderId, purpose, amountInr: amtInr, method: 'Razorpay', status: 'FAILED', failureReason: rzpSession.failureReason })
+        }).catch(() => {});
+        showAndroidPush('❌ Razorpay Payment Failed', `₹${amtInr}: ${errDesc}`);
+        renderRazorpayPopup();
+      });
+
+      rzp.open();
     }
 
     function rzpRetry() {
       if (!rzpSession) return;
-      rzpSession.stage = 'CHECKOUT';
-      rzpSession.failureReason = null;
-      rzpSession.orderId = 'order_Rzp' + Math.random().toString(36).substring(2, 10).toUpperCase();
-      renderRazorpayPopup();
+      const prev = { ...rzpSession };
+      closeRazorpayPopup();
+      openRazorpayPopup({
+        amount: prev.amount,
+        purpose: prev.purpose,
+        title: prev.title,
+        subtitle: prev.subtitle,
+        defaultMethod: prev.method,
+        onSuccess: prev.onSuccess
+      });
     }
 
     function closeRazorpayPopup() {
@@ -556,71 +621,22 @@
       const el = document.getElementById('rzpModal');
       if (!el || !rzpSession) return;
       const s = rzpSession;
+      if (s.stage === 'OPENING') return;
       el.classList.remove('hidden');
 
-      if (s.stage === 'CHECKOUT') {
-        el.innerHTML = `
-          <div class="w-full rounded-3xl bg-white shadow-2xl overflow-hidden text-xs animate-[fadeIn_0.15s_ease-out]">
-            <div class="p-4 sky-barber-pattern text-white flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5">
-                  <span class="px-1.5 py-0.5 rounded bg-[#F59E0B] text-[#0F172A] font-extrabold text-[9px]">RAZORPAY</span>
-                  <span class="text-[10px] text-amber-200 font-mono">TEST MODE</span>
-                </div>
-                <div class="font-extrabold text-sm mt-1 truncate">${s.title}</div>
-                <div class="text-[11px] text-amber-100/90 truncate">${s.subtitle}</div>
-              </div>
-              <div class="text-right shrink-0">
-                <div class="text-lg font-extrabold">₹${s.amount}</div>
-                <button onclick="rzpHandleOutcome('CANCELLED')" class="text-[11px] text-amber-200 underline cursor-pointer">Cancel ✕</button>
-              </div>
-            </div>
-
-            <div class="p-4 space-y-3">
-              <div class="flex items-center justify-between text-[10px] text-gray-500 font-mono bg-gray-50 px-2.5 py-1.5 rounded-lg border border-gray-100">
-                <span>Order: ${s.orderId}</span>
-                <span>rzp_test_Sp0L...</span>
-              </div>
-
-              <div class="space-y-1.5">
-                <div class="font-bold text-[#0F172A]">Choose Payment Method</div>
-                <div class="grid grid-cols-3 gap-1.5">
-                  ${['UPI', 'CARD', 'NETBANKING'].map(m => `
-                    <button onclick="rzpSetMethod('${m}')" class="py-2 rounded-xl border font-bold cursor-pointer ${s.method===m ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white border-gray-200 text-gray-700'}">
-                      ${m === 'UPI' ? 'UPI / GPay' : m === 'CARD' ? 'Card' : 'NetBank'}
-                    </button>`).join('')}
-                </div>
-              </div>
-
-              <div class="space-y-2 pt-1">
-                <button onclick="rzpHandleOutcome('SUCCESS')" class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm cursor-pointer">
-                  ✓ Pay ₹${s.amount} Now (${s.method})
-                </button>
-                <div class="grid grid-cols-2 gap-2">
-                  <button onclick="rzpHandleOutcome('FAILED', 'Insufficient bank balance / UPI declined')" class="py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 font-bold cursor-pointer">
-                    Simulate Failed
-                  </button>
-                  <button onclick="rzpHandleOutcome('CANCELLED')" class="py-2 rounded-xl bg-gray-100 border border-gray-200 text-gray-700 font-bold cursor-pointer">
-                    Cancel Payment
-                  </button>
-                </div>
-              </div>
-              <div class="text-center text-[10px] text-gray-400">Secured by Razorpay 256-bit Encryption</div>
-            </div>
-          </div>`;
-      } else if (s.stage === 'SUCCESS') {
+      if (s.stage === 'SUCCESS') {
         el.innerHTML = `
           <div class="w-full rounded-3xl bg-white shadow-2xl overflow-hidden text-xs p-5 text-center space-y-3">
             <div class="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl font-extrabold">✓</div>
             <div>
-              <div class="text-base font-extrabold text-emerald-700">Payment Successful!</div>
+              <div class="text-base font-extrabold text-emerald-700">Razorpay Payment Successful!</div>
               <div class="text-2xl font-extrabold text-[#0F172A] mt-0.5">₹${s.amount}</div>
             </div>
             <div class="p-3 rounded-2xl bg-gray-50 border border-gray-200 text-left space-y-1.5 text-[11px]">
-              <div class="flex justify-between"><span class="text-gray-500">Payment ID</span><span class="font-mono font-bold text-[#0F172A]">${s.paymentId}</span></div>
-              <div class="flex justify-between"><span class="text-gray-500">Order ID</span><span class="font-mono text-gray-700">${s.orderId}</span></div>
-              <div class="flex justify-between"><span class="text-gray-500">Method</span><span class="font-bold">${s.method} (Razorpay)</span></div>
-              <div class="flex justify-between"><span class="text-gray-500">Status</span><span class="text-emerald-700 font-extrabold">VERIFIED &amp; PAID</span></div>
+              <div class="flex justify-between"><span class="text-gray-500">Razorpay Payment ID</span><span class="font-mono font-bold text-[#0F172A]">${s.paymentId}</span></div>
+              <div class="flex justify-between"><span class="text-gray-500">Order Ref</span><span class="font-mono text-gray-700">${s.orderId}</span></div>
+              <div class="flex justify-between"><span class="text-gray-500">Gateway</span><span class="font-bold">Razorpay Checkout</span></div>
+              <div class="flex justify-between"><span class="text-gray-500">Status</span><span class="text-emerald-700 font-extrabold">PAID</span></div>
               <div class="flex justify-between"><span class="text-gray-500">Time</span><span>${s.timestamp}</span></div>
             </div>
             <button onclick="closeRazorpayPopup()" class="w-full py-3 rounded-xl sky-btn-pattern text-white font-bold text-sm cursor-pointer">Done</button>
@@ -630,29 +646,28 @@
           <div class="w-full rounded-3xl bg-white shadow-2xl overflow-hidden text-xs p-5 text-center space-y-3">
             <div class="w-14 h-14 mx-auto rounded-full bg-red-100 text-red-600 flex items-center justify-center text-2xl font-extrabold">✕</div>
             <div>
-              <div class="text-base font-extrabold text-red-600">Payment Failed</div>
+              <div class="text-base font-extrabold text-red-600">Razorpay Payment Failed</div>
               <div class="text-xs text-gray-600 mt-1">${s.failureReason}</div>
             </div>
             <div class="p-3 rounded-2xl bg-red-50/70 border border-red-200 text-left space-y-1 text-[11px]">
-              <div class="flex justify-between"><span class="text-gray-600">Order ID</span><span class="font-mono font-bold">${s.orderId}</span></div>
               <div class="flex justify-between"><span class="text-gray-600">Amount</span><span class="font-bold">₹${s.amount}</span></div>
+              ${s.paymentId ? `<div class="flex justify-between"><span class="text-gray-600">Payment ID</span><span class="font-mono">${s.paymentId}</span></div>` : ''}
               <div class="flex justify-between"><span class="text-gray-600">Status</span><span class="text-red-700 font-extrabold">FAILED (No Debit)</span></div>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <button onclick="rzpRetry()" class="py-2.5 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer">Retry Payment</button>
+              <button onclick="rzpRetry()" class="py-2.5 rounded-xl sky-btn-pattern text-white font-bold cursor-pointer">Retry Razorpay</button>
               <button onclick="closeRazorpayPopup()" class="py-2.5 rounded-xl border border-gray-300 text-gray-700 font-bold cursor-pointer">Close</button>
             </div>
           </div>`;
-      } else {
+      } else if (s.stage === 'CANCELLED') {
         el.innerHTML = `
           <div class="w-full rounded-3xl bg-white shadow-2xl overflow-hidden text-xs p-5 text-center space-y-3">
             <div class="w-14 h-14 mx-auto rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-2xl font-extrabold">!</div>
             <div>
               <div class="text-base font-extrabold text-amber-800">Payment Cancelled</div>
-              <div class="text-xs text-gray-600 mt-1">You cancelled the Razorpay checkout. No amount was deducted.</div>
+              <div class="text-xs text-gray-600 mt-1">Razorpay checkout was closed before completion. No amount was deducted.</div>
             </div>
             <div class="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 text-left space-y-1 text-[11px]">
-              <div class="flex justify-between"><span class="text-gray-600">Order ID</span><span class="font-mono font-bold">${s.orderId}</span></div>
               <div class="flex justify-between"><span class="text-gray-600">Amount</span><span class="font-bold">₹${s.amount}</span></div>
               <div class="flex justify-between"><span class="text-gray-600">Status</span><span class="text-amber-800 font-extrabold">CANCELLED</span></div>
             </div>

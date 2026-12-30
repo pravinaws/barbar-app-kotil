@@ -1065,6 +1065,19 @@ class BarbarViewModel : ViewModel() {
         }
     }
 
+    fun onRazorpayResult(success: Boolean, paymentId: String?, message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
+        if (success && paymentId != null) {
+            pushNotification(
+                channelId = BarbarNotificationHelper.CHANNEL_ORDERS,
+                serviceMode = "AT_SALON",
+                category = "ORDERS",
+                title = "Razorpay Payment Verified",
+                body = message
+            )
+        }
+    }
+
     fun renewSalonSubscription(planCycle: String) {
         val days = if (planCycle == "YEARLY") 365 else 30
         val expDate = formatPlanExpiryDate(days)
