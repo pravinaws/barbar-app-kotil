@@ -19,6 +19,29 @@
     @keyframes snipBot { 0%, 100% { transform: rotate(18deg); } 50% { transform: rotate(-2deg); } }
     @keyframes happyBob { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-3px); } }
     @keyframes sparklePop { 0%, 100% { opacity: 0.25; transform: scale(0.75); } 50% { opacity: 1; transform: scale(1.2); } }
+    @keyframes barbarShimmer {
+      0% { background-position: -200% center; }
+      100% { background-position: 200% center; }
+    }
+    @keyframes letterWave {
+      0% { opacity: 0; transform: translateY(14px) scale(0.8); }
+      55% { opacity: 1; transform: translateY(-5px) scale(1.08); }
+      100% { opacity: 1; transform: translateY(0px) scale(1); }
+    }
+    .barbar-bold-anim {
+      display: inline-flex;
+      font-weight: 900;
+      letter-spacing: -0.03em;
+    }
+    .barbar-bold-anim span {
+      display: inline-block;
+      background: linear-gradient(110deg, #0F172A 20%, #D97706 45%, #F59E0B 50%, #0F172A 75%);
+      background-size: 240% auto;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: letterWave 0.65s cubic-bezier(0.22, 1, 0.36, 1) both, barbarShimmer 2.4s linear infinite;
+    }
     .splash-logo { animation: logoPop 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
     .splash-bar { animation: barFill 2s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
     .scissor-top { transform-origin: 76px 34px; animation: snipTop 0.42s ease-in-out infinite; }
@@ -1400,7 +1423,9 @@
                   <circle cx="76" cy="34" r="2.2" fill="#F59E0B"/>
                 </svg>
               </div>
-              <div class="mt-5 text-4xl font-extrabold text-[#0F172A] tracking-tight">Barbar</div>
+              <div class="mt-5 text-4xl barbar-bold-anim">
+                ${'Barbar'.split('').map((ch, idx) => `<span style="animation-delay:${idx * 0.07}s, ${idx * 0.08}s">${ch}</span>`).join('')}
+              </div>
               <div class="mt-1 text-xs font-semibold text-[#B45309]">Fresh Cuts • Happy Looks ✨</div>
               <div class="mt-7 w-40 h-1.5 rounded-full bg-[#FEF3C7] overflow-hidden"><div class="splash-bar h-full rounded-full bg-[#0F172A]"></div></div>
             </div>
@@ -1410,7 +1435,9 @@
         body.innerHTML = `
           <div class="p-6 flex flex-col justify-between min-h-full">
             <div class="pt-4">
-              <div class="text-4xl font-extrabold text-[#0F172A] tracking-tight">Barbar</div>
+              <div class="text-4xl barbar-bold-anim">
+                ${'Barbar'.split('').map((ch, idx) => `<span style="animation-delay:${idx * 0.06}s, ${idx * 0.08}s">${ch}</span>`).join('')}
+              </div>
               <div class="mt-4 grid grid-cols-2 p-1 rounded-xl bg-gray-100 text-xs font-bold">
                 <button onclick="state.loginRole='CUSTOMER'; render()" class="py-2 rounded-lg cursor-pointer ${!isSalon ? 'bg-[#0F172A] text-white' : 'text-gray-500'}">Customer</button>
                 <button onclick="state.loginRole='SALON_OWNER'; render()" class="py-2 rounded-lg cursor-pointer ${isSalon ? 'bg-[#0F172A] text-white' : 'text-gray-500'}">Salon Partner</button>

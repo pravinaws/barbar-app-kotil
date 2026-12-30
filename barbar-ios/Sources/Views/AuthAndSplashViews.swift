@@ -62,9 +62,21 @@ struct SplashView: View {
             }
             .scaleEffect(scale)
 
-            Text("Barbar")
-                .font(.system(size: 38, weight: .heavy))
-                .foregroundColor(BarbarTheme.navy)
+            HStack(spacing: 1) {
+                ForEach(Array("Barbar".enumerated()), id: \.offset) { idx, ch in
+                    Text(String(ch))
+                        .font(.system(size: 40, weight: .black))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [BarbarTheme.navy, BarbarTheme.gold, BarbarTheme.navy],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .offset(y: headBob ? (idx % 2 == 0 ? -4 : 2) : (idx % 2 == 0 ? 2 : -4))
+                        .animation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true).delay(Double(idx) * 0.07), value: headBob)
+                }
+            }
             Text("Fresh Cuts • Happy Looks ✨")
                 .font(.caption.bold())
                 .foregroundColor(BarbarTheme.gold)

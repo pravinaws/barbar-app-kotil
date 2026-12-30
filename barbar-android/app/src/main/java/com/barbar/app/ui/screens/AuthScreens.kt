@@ -160,13 +160,27 @@ fun SplashScreen(onFinished: () -> Unit) {
             }
 
             Spacer(Modifier.height(20.dp))
-            Text(
-                text = "Barbar",
-                color = BarbarNavy,
-                fontSize = 38.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-1).sp
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val brand = "Barbar"
+                brand.forEachIndexed { idx, ch ->
+                    val letterBounce by infiniteTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = -5f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(550, delayMillis = idx * 80, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "letter_$idx"
+                    )
+                    Text(
+                        text = ch.toString(),
+                        color = if (idx % 2 == 0) BarbarNavy else BarbarGold,
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.offset(y = letterBounce.dp)
+                    )
+                }
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "Fresh Cuts • Happy Looks ✨",
