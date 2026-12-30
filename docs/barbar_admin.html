@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Barbar — Super Admin Dashboard</title>
+  <title>Barbar — Super Admin 360° Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-[#F8FAFC] text-[#0F172A] min-h-screen font-sans">
@@ -62,6 +62,8 @@
       token: null,
       admin: null,
       tab: 'overview',
+      cityFilter: 'ALL',
+      customerFilter: 'ALL',
       bookingFilter: 'ALL',
       liveConnected: false,
       data: null,
@@ -138,7 +140,7 @@
         'salon_profile_updated', 'admin_salon_onboarded', 'admin_subscription_updated',
         'customer_wallet_credited', 'salon_wallet_withdrawn', 'membership_paid',
         'razorpay_payment_success', 'razorpay_payment_failed', 'razorpay_payment_cancelled',
-        'salon_rated', 'admin_ticket_closed', 'tally_updated'
+        'salon_rated', 'admin_ticket_closed', 'tally_updated', 'referral_credited'
       ];
       refreshEvents.forEach(evt => es.addEventListener(evt, () => loadOverview()));
     }
@@ -194,20 +196,42 @@
       }
     }
 
+    function drillCity(city) {
+      state.cityFilter = city;
+      state.tab = 'salons';
+      render();
+    }
+
     function statusBadge(status) {
       const map = {
         COMPLETED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
         SUCCESS: 'bg-emerald-50 text-emerald-700 border-emerald-200',
         PAID: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        REPEAT: 'bg-amber-50 text-amber-800 border-amber-300',
         CONFIRMED: 'bg-blue-50 text-blue-700 border-blue-200',
         IN_PROGRESS: 'bg-amber-50 text-amber-800 border-amber-200',
         ASSIGNED: 'bg-amber-50 text-amber-800 border-amber-200',
         OPEN: 'bg-amber-50 text-amber-800 border-amber-200',
+        NEW: 'bg-gray-100 text-gray-700 border-gray-200',
         CANCELLED: 'bg-gray-100 text-gray-600 border-gray-200',
         CLOSED: 'bg-gray-100 text-gray-600 border-gray-200',
         FAILED: 'bg-red-50 text-red-700 border-red-200'
       };
       return `<span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${map[status] || 'bg-gray-100 text-gray-700 border-gray-200'}">${status}</span>`;
+    }
+
+    function pctBar(label, count, total, colorClass) {
+      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+      return `
+        <div class="space-y-1 text-xs">
+          <div class="flex justify-between font-semibold">
+            <span class="text-gray-700">${label}</span>
+            <span class="text-[#0F172A]">${count} <span class="text-gray-400">(${pct}%)</span></span>
+          </div>
+          <div class="h-2 rounded-full bg-gray-100 overflow-hidden">
+            <div class="h-full rounded-full ${colorClass}" style="width:${pct}%"></div>
+          </div>
+        </div>`;
     }
 
     function render() {
@@ -220,7 +244,7 @@
               <div class="text-center space-y-1">
                 <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#0F172A] text-[#F59E0B] font-extrabold text-xl">B</div>
                 <div class="text-2xl font-extrabold text-[#0F172A]">Barbar Super Admin</div>
-                <div class="text-xs text-gray-500">Platform Owner Control Center</div>
+                <div class="text-xs text-gray-500">360° Platform Intelligence &amp; Control Center</div>
               </div>
               <div class="space-y-3 text-xs">
                 <div>
@@ -234,7 +258,7 @@
                 <button onclick="loginAdmin()" class="w-full py-3 rounded-xl bg-[#0F172A] text-white font-bold text-sm cursor-pointer hover:opacity-95">Sign In to Super Admin</button>
               </div>
               <div class="text-center text-[11px] text-gray-400">
-                Dev Login: <code>admin@barbar.app</code> / <code>admin123</code> • <a href="/" class="text-[#B45309] underline font-semibold">Open App Preview</a>
+                Dev Login: <code>admin@barbar.app</code> / <code>admin123</code> • <a href="/" class="text-[#B45309] underline font-semibold">Open App</a>
               </div>
             </div>
           </div>`;
@@ -249,10 +273,12 @@
 
       const k = d.kpis;
       const navItems = [
-        ['overview', '📊 Overview'],
-        ['salons', `💈 Salons (${k.totalSalons})`],
+        ['overview', '📊 360° Overview'],
+        ['cities', `🏙️ Cities (${k.liveCitiesCount})`],
+        ['salons', `💈 Salons & Wallets (${k.totalSalons})`],
+        ['customers', `👥 Customers & Repeat (${k.totalCustomers})`],
         ['bookings', `📅 Bookings (${k.totalBookings})`],
-        ['wallets', `💳 INR Wallets`],
+        ['wallets', `💳 INR Wallet Ledger`],
         ['payments', `⚡ Razorpay Logs`],
         ['support', `🛟 Support & Safety (${k.openTickets + k.safetyAlerts})`]
       ];
@@ -261,116 +287,258 @@
 
       if (state.tab === 'overview') {
         content = `
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- 8 Executive KPIs -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div class="p-4 rounded-2xl bg-[#0F172A] text-white shadow-sm">
-              <div class="text-[11px] text-amber-300 font-bold uppercase">Platform GMV</div>
+              <div class="text-[10px] text-amber-300 font-bold uppercase tracking-wider">Platform GMV</div>
               <div class="text-2xl font-extrabold mt-1">₹${k.totalGmvInr}</div>
-              <div class="text-[11px] text-gray-300 mt-1">${k.totalBookings} total bookings (${k.completedBookings} done)</div>
+              <div class="text-[11px] text-gray-300 mt-1">Avg Order Value: <strong>₹${k.avgOrderValueInr}</strong></div>
             </div>
             <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm">
-              <div class="text-[11px] text-gray-500 font-bold uppercase">Registered Salons</div>
+              <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Customers &amp; Repeat</div>
+              <div class="text-2xl font-extrabold text-[#0F172A] mt-1">${k.totalCustomers}</div>
+              <div class="text-[11px] text-emerald-700 font-bold mt-1">🔁 ${k.repeatCustomersCount} Repeat (${k.repeatCustomerRatePct}%)</div>
+            </div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm">
+              <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Registered Salons</div>
               <div class="text-2xl font-extrabold text-[#0F172A] mt-1">${k.totalSalons}</div>
-              <div class="text-[11px] text-[#B45309] font-semibold mt-1">${k.liveCitiesCount} Live Metro Cities</div>
+              <div class="text-[11px] text-[#B45309] font-bold mt-1">📍 ${k.liveCitiesCount} Live Metro Cities</div>
             </div>
             <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm">
-              <div class="text-[11px] text-gray-500 font-bold uppercase">Subscription Revenue</div>
+              <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Bookings &amp; Funnel</div>
+              <div class="text-2xl font-extrabold text-[#0F172A] mt-1">${k.totalBookings}</div>
+              <div class="text-[11px] text-gray-600 mt-1">${k.completedBookings} done (${k.completionRatePct}%) • ${k.pendingBookings} pending</div>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-[#FFFBEB] border border-[#FCD34D] shadow-sm">
+              <div class="text-[10px] text-[#B45309] font-bold uppercase tracking-wider">All Salons Wallet Pool</div>
+              <div class="text-2xl font-extrabold text-[#0F172A] mt-1">₹${k.salonWalletPoolInr}</div>
+              <div class="text-[11px] text-gray-600 mt-1">Withdrawn: <strong>₹${k.salonTotalWithdrawnInr}</strong></div>
+            </div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm">
+              <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Customer Wallet Float</div>
+              <div class="text-2xl font-extrabold text-[#0F172A] mt-1">₹${k.customerWalletFloatInr}</div>
+              <div class="text-[11px] text-gray-500 mt-1">Held across ${k.totalCustomers} customer wallets</div>
+            </div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm">
+              <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Subscription Revenue</div>
               <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${k.subscriptionRevenueInr}</div>
               <div class="text-[11px] text-gray-500 mt-1">${d.salonMembershipPayments.length} Razorpay renewals</div>
             </div>
-            <div class="p-4 rounded-2xl bg-[#FFFBEB] border border-[#FCD34D] shadow-sm">
-              <div class="text-[11px] text-[#B45309] font-bold uppercase">Salon Wallet Pool</div>
-              <div class="text-2xl font-extrabold text-[#0F172A] mt-1">₹${k.salonWalletPoolInr}</div>
-              <div class="text-[11px] text-gray-600 mt-1">Withdrawn: ₹${k.salonTotalWithdrawnInr} • Cust Float: ₹${k.customerWalletFloatInr}</div>
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm">
+              <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Support &amp; Safety</div>
+              <div class="text-2xl font-extrabold ${k.safetyAlerts > 0 ? 'text-red-600' : 'text-[#0F172A]'} mt-1">${k.openTickets} Open</div>
+              <div class="text-[11px] text-gray-500 mt-1">${k.safetyAlerts} safety alert(s)</div>
             </div>
           </div>
 
-          <!-- Dynamic Live Metro Cities -->
-          <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-2.5">
+          <!-- City-Wise Registered Salons + Mode & Payment Mix -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <div class="font-bold text-sm">🏙️ Registered City-Wise Salons, Customers &amp; GMV</div>
+                <button onclick="state.tab='cities'; render()" class="text-xs font-bold text-[#B45309] cursor-pointer">Full City Report ›</button>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[10px] uppercase text-gray-500">
+                    <tr><th class="px-3 py-2">City</th><th class="px-3 py-2">Salons</th><th class="px-3 py-2">Customers</th><th class="px-3 py-2">Repeat</th><th class="px-3 py-2">Bookings</th><th class="px-3 py-2">Salon Wallet</th><th class="px-3 py-2 text-right">City GMV</th></tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100">
+                    ${d.cityBreakdown.map(c => `
+                      <tr onclick="drillCity('${c.city}')" class="hover:bg-[#FFFBEB] cursor-pointer">
+                        <td class="px-3 py-2.5 font-bold text-[#0F172A]">📍 ${c.city}</td>
+                        <td class="px-3 py-2.5 font-bold">${c.salonsCount} <span class="text-[10px] text-gray-400">(${c.homeVisitSalonsCount} home)</span></td>
+                        <td class="px-3 py-2.5">${c.uniqueCustomers}</td>
+                        <td class="px-3 py-2.5 font-bold text-emerald-700">${c.repeatCustomers}</td>
+                        <td class="px-3 py-2.5">${c.totalBookings}</td>
+                        <td class="px-3 py-2.5 font-bold text-[#B45309]">₹${c.salonWalletBalanceInr}</td>
+                        <td class="px-3 py-2.5 text-right font-extrabold text-[#0F172A]">₹${c.gmvInr}</td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-4">
+              <div class="font-bold text-sm">Mix &amp; Conversion Breakdown</div>
+              <div class="space-y-2.5">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Service Mode</div>
+                ${pctBar('💈 At Salon', d.modeSplit.AT_SALON, k.totalBookings, 'bg-[#0F172A]')}
+                ${pctBar('🏠 At Home Visit', d.modeSplit.AT_HOME, k.totalBookings, 'bg-[#F59E0B]')}
+              </div>
+              <div class="space-y-2.5 pt-2 border-t border-gray-100">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Payment Mode</div>
+                ${pctBar('💳 INR Wallet', d.paymentSplit.WALLET, k.totalBookings, 'bg-emerald-600')}
+                ${pctBar('⚡ Razorpay UPI / Online', d.paymentSplit.ONLINE, k.totalBookings, 'bg-blue-600')}
+                ${pctBar('💵 Cash After Service', d.paymentSplit.CASH, k.totalBookings, 'bg-gray-500')}
+              </div>
+            </div>
+          </div>
+
+          <!-- Each Salon Deep Performance Table -->
+          <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-3">
             <div class="flex items-center justify-between">
-              <div class="font-bold text-sm">Active Live Cities (Derived Dynamically from Registered Salons)</div>
-              <button onclick="toggleOnboardModal(true)" class="px-3 py-1.5 rounded-lg bg-[#0F172A] text-white text-xs font-bold cursor-pointer">+ Onboard Salon</button>
+              <div class="font-bold text-sm">💈 Each Salon Performance — Wallet, Customers, Repeat Rate &amp; Bookings</div>
+              <button onclick="state.tab='salons'; render()" class="text-xs font-bold text-[#B45309] cursor-pointer">Manage Salons ›</button>
             </div>
-            <div class="flex flex-wrap gap-2">
-              ${k.liveCities.map(c => {
-                const cnt = d.salons.filter(s => s.city.toLowerCase() === c.toLowerCase()).length;
-                return `<span class="px-3 py-1 rounded-xl bg-[#FEF3C7] border border-[#FCD34D] text-xs font-bold text-[#0F172A]">📍 ${c} (${cnt} salon${cnt===1?'':'s'})</span>`;
-              }).join('')}
-            </div>
-          </div>
-
-          <!-- Recent Bookings & Recent Wallet Activity -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-3">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-sm">Latest Bookings</span>
-                <button onclick="state.tab='bookings'; render()" class="text-xs font-bold text-[#B45309] cursor-pointer">View All ›</button>
-              </div>
-              <div class="space-y-2">
-                ${d.bookings.slice(0, 5).map(b => `
-                  <div class="p-3 rounded-xl bg-[#F8FAFC] border border-gray-100 flex items-center justify-between gap-2 text-xs">
-                    <div class="min-w-0">
-                      <div class="font-bold text-[#0F172A]">${b.bookingCode} • ${b.salonName || b.serviceMode}</div>
-                      <div class="text-gray-500 truncate">${b.appointmentDate} ${b.slotTime} • ₹${b.totalAmount} (${b.paymentMode})</div>
-                    </div>
-                    ${statusBadge(b.bookingStatus)}
-                  </div>`).join('')}
-              </div>
-            </div>
-
-            <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-3">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-sm">Latest INR Wallet Transactions</span>
-                <button onclick="state.tab='wallets'; render()" class="text-xs font-bold text-[#B45309] cursor-pointer">View Ledger ›</button>
-              </div>
-              <div class="space-y-2">
-                ${d.walletTransactions.slice(0, 5).map(t => `
-                  <div class="p-3 rounded-xl bg-[#F8FAFC] border border-gray-100 flex items-center justify-between gap-2 text-xs">
-                    <div class="min-w-0">
-                      <div class="font-bold text-[#0F172A] truncate">[${t.ownerType}] ${t.description}</div>
-                      <div class="text-[10px] font-mono text-gray-500">${t.referenceId} • ${t.createdAt}</div>
-                    </div>
-                    <span class="font-extrabold shrink-0 ${t.txnType==='CREDIT' ? 'text-emerald-600' : 'text-red-600'}">${t.txnType==='CREDIT' ? '+' : '−'}₹${t.amountInr}</span>
-                  </div>`).join('')}
-              </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[10px] uppercase text-gray-500">
+                  <tr>
+                    <th class="px-3 py-2">Salon &amp; City</th>
+                    <th class="px-3 py-2">Wallet Bal</th>
+                    <th class="px-3 py-2">Customers</th>
+                    <th class="px-3 py-2">Repeat Cust</th>
+                    <th class="px-3 py-2">Bookings</th>
+                    <th class="px-3 py-2">Rating</th>
+                    <th class="px-3 py-2 text-right">Salon GMV</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                  ${d.salons.map(s => `
+                    <tr class="hover:bg-gray-50">
+                      <td class="px-3 py-2.5 font-bold text-[#0F172A]">${s.name} <span class="ml-1 px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] text-[10px]">${s.city}</span></td>
+                      <td class="px-3 py-2.5 font-extrabold text-[#B45309]">₹${s.walletBalanceInr}</td>
+                      <td class="px-3 py-2.5 font-bold">${s.uniqueCustomersCount}</td>
+                      <td class="px-3 py-2.5 font-bold text-emerald-700">${s.repeatCustomersCount} <span class="text-[10px] text-gray-400">(${s.repeatRatePct}%)</span></td>
+                      <td class="px-3 py-2.5">${s.totalBookings} <span class="text-[10px] text-gray-400">(${s.completedBookings} done)</span></td>
+                      <td class="px-3 py-2.5 font-bold text-emerald-700">★ ${s.ratingAvg}</td>
+                      <td class="px-3 py-2.5 text-right font-extrabold">₹${s.gmvInr}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
             </div>
           </div>`;
-      } else if (state.tab === 'salons') {
+      } else if (state.tab === 'cities') {
         content = `
           <div class="flex items-center justify-between">
             <div>
-              <h2 class="font-extrabold text-lg">Registered Salons &amp; Subscriptions</h2>
-              <p class="text-xs text-gray-500">Manage partner stores, cities, ratings, and subscription expiry overrides.</p>
+              <h2 class="font-extrabold text-lg">Registered City-Wise Salons &amp; Market Depth (${d.cityBreakdown.length} Cities)</h2>
+              <p class="text-xs text-gray-500">Cities appear automatically when salons register in them. Click any city to view its salons.</p>
+            </div>
+            <button onclick="toggleOnboardModal(true)" class="px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-bold cursor-pointer">+ Onboard Salon in New City</button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${d.cityBreakdown.map(c => `
+              <div class="p-4 rounded-2xl bg-white border border-gray-200 shadow-sm space-y-3">
+                <div class="flex items-center justify-between">
+                  <div class="font-extrabold text-base text-[#0F172A]">📍 ${c.city}</div>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">LIVE • ★ ${c.avgRating}</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div class="p-2 rounded-xl bg-[#F8FAFC]"><div class="text-[10px] text-gray-500">Salons</div><div class="font-extrabold text-sm">${c.salonsCount}</div></div>
+                  <div class="p-2 rounded-xl bg-[#F8FAFC]"><div class="text-[10px] text-gray-500">Customers</div><div class="font-extrabold text-sm">${c.uniqueCustomers}</div></div>
+                  <div class="p-2 rounded-xl bg-emerald-50"><div class="text-[10px] text-emerald-700">Repeat</div><div class="font-extrabold text-sm text-emerald-700">${c.repeatCustomers}</div></div>
+                </div>
+                <div class="flex justify-between text-xs pt-2 border-t border-gray-100">
+                  <span class="text-gray-500">Bookings: <strong class="text-[#0F172A]">${c.totalBookings}</strong></span>
+                  <span class="text-gray-500">Wallet: <strong class="text-[#B45309]">₹${c.salonWalletBalanceInr}</strong></span>
+                  <span class="text-gray-500">GMV: <strong class="text-[#0F172A]">₹${c.gmvInr}</strong></span>
+                </div>
+                <button onclick="drillCity('${c.city}')" class="w-full py-2 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] text-xs font-bold cursor-pointer hover:bg-[#FEF3C7]">View ${c.salonsCount} Salon${c.salonsCount===1?'':'s'} in ${c.city} ›</button>
+              </div>`).join('')}
+          </div>`;
+      } else if (state.tab === 'salons') {
+        const filteredSalons = state.cityFilter === 'ALL'
+          ? d.salons
+          : d.salons.filter(s => s.city.toLowerCase() === state.cityFilter.toLowerCase());
+        content = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-extrabold text-lg">Salons, Individual Wallets, Customers &amp; Subscriptions (${filteredSalons.length})</h2>
+              <p class="text-xs text-gray-500">Track each salon's wallet balance, unique/repeat customers, bookings, GMV, and plan expiry.</p>
             </div>
             <button onclick="toggleOnboardModal(true)" class="px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-bold cursor-pointer">+ Onboard New Salon</button>
           </div>
+          <div class="flex flex-wrap gap-1.5 text-xs">
+            <button onclick="state.cityFilter='ALL'; render()" class="px-3 py-1.5 rounded-lg border font-bold cursor-pointer ${state.cityFilter==='ALL' ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white border-gray-200 text-gray-600'}">All Cities (${d.salons.length})</button>
+            ${k.liveCities.map(c => `<button onclick="state.cityFilter='${c}'; render()" class="px-3 py-1.5 rounded-lg border font-bold cursor-pointer ${state.cityFilter===c ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white border-gray-200 text-gray-600'}">${c}</button>`).join('')}
+          </div>
           <div class="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-x-auto">
             <table class="w-full text-left text-xs">
-              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[11px] uppercase text-gray-500">
+              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[10px] uppercase text-gray-500">
                 <tr>
-                  <th class="px-4 py-3">Salon</th>
-                  <th class="px-4 py-3">Owner (Masked)</th>
-                  <th class="px-4 py-3">City</th>
-                  <th class="px-4 py-3">Rating</th>
-                  <th class="px-4 py-3">Plan &amp; Expiry</th>
-                  <th class="px-4 py-3 text-right">Subscription Control</th>
+                  <th class="px-3.5 py-3">Salon &amp; Owner</th>
+                  <th class="px-3.5 py-3">City</th>
+                  <th class="px-3.5 py-3">INR Wallet</th>
+                  <th class="px-3.5 py-3">Customers / Repeat</th>
+                  <th class="px-3.5 py-3">Bookings &amp; GMV</th>
+                  <th class="px-3.5 py-3">Plan &amp; Expiry</th>
+                  <th class="px-3.5 py-3 text-right">Controls</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100">
-                ${d.salons.map(s => `
+                ${filteredSalons.map(s => `
                   <tr class="hover:bg-gray-50/70">
-                    <td class="px-4 py-3 font-bold text-[#0F172A]">${s.name}<div class="text-[10px] font-normal text-gray-500">${s.address}</div></td>
-                    <td class="px-4 py-3">${s.ownerName || 'Owner'}<div class="text-[10px] font-mono text-gray-500">+91 ${s.ownerMobile}</div></td>
-                    <td class="px-4 py-3"><span class="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] font-bold">${s.city}</span></td>
-                    <td class="px-4 py-3 font-bold text-emerald-700">★ ${s.ratingAvg} <span class="text-gray-400 font-normal">(${s.reviewCount})</span></td>
-                    <td class="px-4 py-3">
+                    <td class="px-3.5 py-3">
+                      <div class="font-bold text-[#0F172A]">${s.name}</div>
+                      <div class="text-[10px] text-gray-500">${s.ownerName || 'Owner'} • +91 ${s.ownerMobile} • ★ ${s.ratingAvg} (${s.reviewCount}) • 📸 ${s.photosCount}</div>
+                    </td>
+                    <td class="px-3.5 py-3"><span class="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] font-bold">${s.city}</span></td>
+                    <td class="px-3.5 py-3">
+                      <div class="font-extrabold text-[#B45309]">₹${s.walletBalanceInr}</div>
+                      <div class="text-[10px] text-gray-500">Earned ₹${s.walletEarnedInr} • Out ₹${s.walletWithdrawnInr}</div>
+                    </td>
+                    <td class="px-3.5 py-3">
+                      <div class="font-bold text-[#0F172A]">${s.uniqueCustomersCount} Customers</div>
+                      <div class="text-[10px] font-bold text-emerald-700">🔁 ${s.repeatCustomersCount} Repeat (${s.repeatRatePct}%)</div>
+                    </td>
+                    <td class="px-3.5 py-3">
+                      <div class="font-extrabold text-[#0F172A]">${s.totalBookings} • ₹${s.gmvInr}</div>
+                      <div class="text-[10px] text-gray-500">${s.pendingBookings} pend • ${s.activeBookings} act • ${s.completedBookings} done</div>
+                    </td>
+                    <td class="px-3.5 py-3">
                       <div class="font-bold ${s.subscriptionLocked ? 'text-red-600' : 'text-[#0F172A]'}">${s.subscriptionPlan}</div>
                       <div class="text-[10px] text-gray-500">Exp: ${s.subscriptionExpiresAt} (${s.subscriptionDaysRemaining}d)</div>
                     </td>
-                    <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                    <td class="px-3.5 py-3 text-right space-x-1 whitespace-nowrap">
                       <button onclick="setSalonSubDays(${s.id}, 30)" class="px-2 py-1 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] text-[#0F172A] font-bold cursor-pointer">+30d</button>
                       <button onclick="setSalonSubDays(${s.id}, 365)" class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold cursor-pointer">+365d</button>
-                      <button onclick="setSalonSubDays(${s.id}, 0)" class="px-2 py-1 rounded-lg bg-red-50 border border-red-200 text-red-700 font-bold cursor-pointer">Lock 0d</button>
+                      <button onclick="setSalonSubDays(${s.id}, 0)" class="px-2 py-1 rounded-lg bg-red-50 border border-red-200 text-red-700 font-bold cursor-pointer">Lock</button>
                     </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+      } else if (state.tab === 'customers') {
+        const custList = state.customerFilter === 'REPEAT'
+          ? d.customers.filter(c => c.isRepeatCustomer)
+          : state.customerFilter === 'NEW'
+            ? d.customers.filter(c => !c.isRepeatCustomer)
+            : d.customers;
+        content = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-extrabold text-lg">Customers &amp; Repeat Retention (${custList.length})</h2>
+              <p class="text-xs text-gray-500">Total Customers: ${k.totalCustomers} • Repeat Customers (2+ bookings): ${k.repeatCustomersCount} (${k.repeatCustomerRatePct}%)</p>
+            </div>
+            <div class="flex gap-1.5 text-xs">
+              ${[['ALL', `All (${d.customers.length})`], ['REPEAT', `🔁 Repeat (${k.repeatCustomersCount})`], ['NEW', `New (${d.customers.length - k.repeatCustomersCount})`]].map(([id, lbl]) => `
+                <button onclick="state.customerFilter='${id}'; render()" class="px-3 py-1.5 rounded-lg border font-bold cursor-pointer ${state.customerFilter===id ? 'bg-[#0F172A] text-white border-[#0F172A]' : 'bg-white border-gray-200 text-gray-600'}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+          <div class="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[10px] uppercase text-gray-500">
+                <tr>
+                  <th class="px-4 py-3">Customer</th>
+                  <th class="px-4 py-3">Cohort</th>
+                  <th class="px-4 py-3">INR Wallet</th>
+                  <th class="px-4 py-3">Bookings</th>
+                  <th class="px-4 py-3">Last Booked Salon</th>
+                  <th class="px-4 py-3 text-right">Total Spend</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                ${custList.map(c => `
+                  <tr class="hover:bg-gray-50/70">
+                    <td class="px-4 py-3 font-bold text-[#0F172A]">${c.name}<div class="text-[10px] font-mono font-normal text-gray-500">+91 ${c.mobile}</div></td>
+                    <td class="px-4 py-3">${statusBadge(c.isRepeatCustomer ? 'REPEAT' : 'NEW')}</td>
+                    <td class="px-4 py-3 font-extrabold text-[#B45309]">₹${c.walletBalanceInr}</td>
+                    <td class="px-4 py-3 font-bold">${c.totalBookings} <span class="text-[10px] font-normal text-gray-500">(${c.completedBookings} done • ${c.salonsVisitedCount} salon${c.salonsVisitedCount===1?'':'s'})</span></td>
+                    <td class="px-4 py-3 text-gray-700">${c.lastSalonName}<div class="text-[10px] text-gray-400">${c.lastBookingDate}</div></td>
+                    <td class="px-4 py-3 text-right font-extrabold text-emerald-700">₹${c.totalSpentInr}</td>
                   </tr>`).join('')}
               </tbody>
             </table>
@@ -387,7 +555,7 @@
           </div>
           <div class="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-x-auto">
             <table class="w-full text-left text-xs">
-              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[11px] uppercase text-gray-500">
+              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[10px] uppercase text-gray-500">
                 <tr>
                   <th class="px-4 py-3">Booking</th>
                   <th class="px-4 py-3">Salon &amp; Services</th>
@@ -417,27 +585,27 @@
         content = `
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div class="p-4 rounded-2xl bg-[#0F172A] text-white">
-              <div class="text-[11px] text-amber-300 font-bold uppercase">Salon Withdrawable Pool</div>
+              <div class="text-[10px] text-amber-300 font-bold uppercase">All Salons Withdrawable Pool</div>
               <div class="text-2xl font-extrabold mt-1">₹${k.salonWalletPoolInr}</div>
             </div>
             <div class="p-4 rounded-2xl bg-white border border-gray-200">
-              <div class="text-[11px] text-gray-500 font-bold uppercase">Total Salon Withdrawn</div>
+              <div class="text-[10px] text-gray-500 font-bold uppercase">Total Salon Withdrawn</div>
               <div class="text-2xl font-extrabold text-emerald-700 mt-1">₹${k.salonTotalWithdrawnInr}</div>
             </div>
             <div class="p-4 rounded-2xl bg-[#FFFBEB] border border-[#FCD34D]">
-              <div class="text-[11px] text-[#B45309] font-bold uppercase">Customer INR Wallet Float</div>
+              <div class="text-[10px] text-[#B45309] font-bold uppercase">Customer INR Wallet Float</div>
               <div class="text-2xl font-extrabold text-[#0F172A] mt-1">₹${k.customerWalletFloatInr}</div>
             </div>
           </div>
           <div class="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-x-auto">
             <table class="w-full text-left text-xs">
-              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[11px] uppercase text-gray-500">
+              <thead class="bg-[#F8FAFC] border-b border-gray-200 text-[10px] uppercase text-gray-500">
                 <tr><th class="px-4 py-3">Owner</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Description</th><th class="px-4 py-3">Reference</th><th class="px-4 py-3 text-right">Amount</th></tr>
               </thead>
               <tbody class="divide-y divide-gray-100">
                 ${d.walletTransactions.map(t => `
                   <tr>
-                    <td class="px-4 py-3 font-bold">${t.ownerType}</td>
+                    <td class="px-4 py-3 font-bold">${t.ownerType} #${t.ownerId}</td>
                     <td class="px-4 py-3">${statusBadge(t.txnType === 'CREDIT' ? 'SUCCESS' : t.txnType)}</td>
                     <td class="px-4 py-3">${t.description}</td>
                     <td class="px-4 py-3 font-mono text-gray-500">${t.referenceId}</td>
@@ -504,13 +672,12 @@
 
       root.innerHTML = `
         <div class="min-h-screen flex flex-col md:flex-row">
-          <!-- Left Sidebar -->
           <aside class="w-full md:w-64 bg-[#0F172A] text-white p-4 flex flex-col justify-between shrink-0">
             <div class="space-y-5">
               <div class="flex items-center justify-between px-2">
                 <div>
                   <div class="text-xl font-extrabold tracking-tight text-white">Barbar <span class="text-[#F59E0B]">Admin</span></div>
-                  <div class="text-[10px] text-gray-400">Platform Control Center</div>
+                  <div class="text-[10px] text-gray-400">360° Platform Analytics</div>
                 </div>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${state.liveConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}">${state.liveConnected ? '● LIVE' : '○ SYNC'}</span>
               </div>
@@ -525,14 +692,16 @@
             </div>
           </aside>
 
-          <!-- Main Content -->
           <main class="flex-1 p-5 md:p-7 space-y-5 overflow-x-hidden">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-200">
               <div>
                 <div class="text-xs text-gray-500">Logged in as <strong>${state.admin?.email || 'admin@barbar.app'}</strong></div>
-                <div class="text-[11px] text-gray-400">Last synced: ${state.lastUpdated || 'Just now'}</div>
+                <div class="text-[11px] text-gray-400">Last synced: ${state.lastUpdated || 'Just now'} • Real-time SSE active</div>
               </div>
-              <button onclick="loadOverview()" class="px-3.5 py-1.5 rounded-xl bg-white border border-gray-300 text-xs font-bold cursor-pointer hover:border-[#0F172A]">↻ Refresh Now</button>
+              <div class="flex items-center gap-2">
+                <button onclick="toggleOnboardModal(true)" class="px-3.5 py-1.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold cursor-pointer">+ Onboard Salon</button>
+                <button onclick="loadOverview()" class="px-3.5 py-1.5 rounded-xl bg-white border border-gray-300 text-xs font-bold cursor-pointer hover:border-[#0F172A]">↻ Refresh</button>
+              </div>
             </div>
             ${content}
           </main>

@@ -958,6 +958,7 @@ apiRouter.get('/admin/overview', (_req, res) => {
     success: true,
     ...data,
     salons: data.salons.map((s) => ({ ...s, ownerMobile: maskPhone(s.ownerMobile) })),
+    customers: data.customers.map((c) => ({ ...c, mobile: maskPhone(c.mobile) })),
   });
 });
 

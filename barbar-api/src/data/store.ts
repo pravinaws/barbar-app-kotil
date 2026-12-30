@@ -1538,38 +1538,194 @@ export const store = {
     return paymentLogs;
   },
 
-  // --- SUPER ADMIN PLATFORM OVERVIEW & MANAGEMENT ---
+  // --- SUPER ADMIN PLATFORM OVERVIEW & DEEP 360° ANALYTICS ---
   getAdminOverview() {
     const liveCities = this.getRegisteredSalonCities();
-    const totalGmv = bookings.filter((b) => b.bookingStatus !== 'CANCELLED').reduce((s, b) => s + b.totalAmount, 0);
+    const nonCancelledBookings = bookings.filter((b) => b.bookingStatus !== 'CANCELLED');
+    const totalGmv = nonCancelledBookings.reduce((s, b) => s + b.totalAmount, 0);
+    const completedBookingsCount = bookings.filter((b) => b.bookingStatus === 'COMPLETED').length;
+    const cancelledBookingsCount = bookings.filter((b) => b.bookingStatus === 'CANCELLED').length;
     const subscriptionRevenue = salonMembershipPayments.reduce((s, p) => s + p.amountPaid, 0);
-    const customerWalletFloat = users.reduce((s, u) => s + (u.walletPoints || 0), 0);
     const billingSummary = this.getPartnerBillingSummary();
+
+    // Seed baseline customers alongside registered users so analytics reflect realistic bookings
+    const customerMap = new Map<number, {
+      id: number;
+      name: string;
+      mobile: string;
+      walletBalanceInr: number;
+      totalBookings: number;
+      completedBookings: number;
+      totalSpentInr: number;
+      salonsVisited: Set<string>;
+      lastSalonName: string;
+      lastBookingDate: string;
+    }>();
+
+    users.filter((u) => u.role === 'CUSTOMER').forEach((u) => {
+      customerMap.set(u.id, {
+        id: u.id,
+        name: u.name || `Customer #${u.id}`,
+        mobile: u.mobile,
+        walletBalanceInr: u.walletPoints || 0,
+        totalBookings: 0,
+        completedBookings: 0,
+        totalSpentInr: 0,
+        salonsVisited: new Set<string>(),
+        lastSalonName: '—',
+        lastBookingDate: '—',
+      });
+    });
+
+    for (const b of bookings) {
+      if (!customerMap.has(b.userId)) {
+        customerMap.set(b.userId, {
+          id: b.userId,
+          name: b.userId === 1 ? 'Pravin Patil' : b.userId === 2 ? 'Aarav Sharma' : `Customer #${b.userId}`,
+          mobile: b.userId === 1 ? '9876543210' : b.userId === 2 ? '9811223344' : `98000000${b.userId}`,
+          walletBalanceInr: b.userId === 1 ? 150 : 50,
+          totalBookings: 0,
+          completedBookings: 0,
+          totalSpentInr: 0,
+          salonsVisited: new Set<string>(),
+          lastSalonName: '—',
+          lastBookingDate: '—',
+        });
+      }
+      const c = customerMap.get(b.userId)!;
+      c.totalBookings += 1;
+      if (b.bookingStatus === 'COMPLETED') c.completedBookings += 1;
+      if (b.bookingStatus !== 'CANCELLED') c.totalSpentInr += b.totalAmount;
+      if (b.salonName) {
+        c.salonsVisited.add(b.salonName);
+        c.lastSalonName = b.salonName;
+      }
+      c.lastBookingDate = b.appointmentDate;
+    }
+
+    const customers = Array.from(customerMap.values()).map((c) => ({
+      id: c.id,
+      name: c.name,
+      mobile: c.mobile,
+      walletBalanceInr: c.walletBalanceInr,
+      totalBookings: c.totalBookings,
+      completedBookings: c.completedBookings,
+      isRepeatCustomer: c.totalBookings >= 2,
+      totalSpentInr: c.totalSpentInr,
+      salonsVisitedCount: c.salonsVisited.size,
+      lastSalonName: c.lastSalonName,
+      lastBookingDate: c.lastBookingDate,
+    })).sort((a, b) => b.totalSpentInr - a.totalSpentInr);
+
+    const repeatCustomersCount = customers.filter((c) => c.isRepeatCustomer).length;
+    const customerWalletFloat = customers.reduce((s, c) => s + c.walletBalanceInr, 0);
+
+    // Per-Salon Deep Metrics (Wallet Balance, Customers, Repeat Customers, Bookings, GMV)
+    const enrichedSalons = salons.map((s) => {
+      const sBookings = bookings.filter((b) => b.salonId === s.id || b.salonName === s.name);
+      const sActiveBookings = sBookings.filter((b) => b.bookingStatus !== 'CANCELLED');
+      const sGmv = sActiveBookings.reduce((sum, b) => sum + b.totalAmount, 0);
+
+      // Unique & repeat customers for THIS salon
+      const custBookingCounts = new Map<number, number>();
+      sBookings.forEach((b) => custBookingCounts.set(b.userId, (custBookingCounts.get(b.userId) || 0) + 1));
+      const uniqueCustomersCount = custBookingCounts.size;
+      const salonRepeatCustomersCount = Array.from(custBookingCounts.values()).filter((cnt) => cnt >= 2).length;
+
+      // Per-salon wallet balance & earned/withdrawn
+      const sTxns = walletTransactions.filter((t) => t.ownerType === 'SALON' && t.ownerId === s.id);
+      const sCredits = sTxns.filter((t) => t.txnType === 'CREDIT').reduce((sum, t) => sum + t.amountInr, 0);
+      const sWithdrawn = sTxns.filter((t) => t.txnType === 'WITHDRAW').reduce((sum, t) => sum + t.amountInr, 0);
+      const salonWalletBalanceInr = s.id === 1 ? salonPayoutWallet : Math.max(0, sCredits - sWithdrawn);
+
+      return {
+        ...s,
+        walletBalanceInr: salonWalletBalanceInr,
+        walletEarnedInr: s.id === 1 ? Math.max(sCredits, salonPayoutWallet + salonTotalWithdrawn) : sCredits,
+        walletWithdrawnInr: s.id === 1 ? salonTotalWithdrawn : sWithdrawn,
+        totalBookings: sBookings.length,
+        pendingBookings: sBookings.filter((b) => b.bookingStatus === 'ASSIGNED').length,
+        activeBookings: sBookings.filter((b) => b.bookingStatus === 'CONFIRMED' || b.bookingStatus === 'IN_PROGRESS').length,
+        completedBookings: sBookings.filter((b) => b.bookingStatus === 'COMPLETED').length,
+        cancelledBookings: sBookings.filter((b) => b.bookingStatus === 'CANCELLED').length,
+        gmvInr: sGmv,
+        uniqueCustomersCount,
+        repeatCustomersCount: salonRepeatCustomersCount,
+        repeatRatePct: uniqueCustomersCount > 0 ? Math.round((salonRepeatCustomersCount / uniqueCustomersCount) * 100) : 0,
+        photosCount: (s.customerPhotos || []).length,
+        subscriptionPlan: billingSummary.planLabel,
+        subscriptionExpiresAt: billingSummary.expiresAtFormatted,
+        subscriptionDaysRemaining: billingSummary.daysRemaining,
+        subscriptionLocked: billingSummary.isExpired,
+      };
+    });
+
+    // City-Wise Registered Salons, Customers, Bookings, GMV & Wallet Breakdown
+    const cityBreakdown = liveCities.map((city) => {
+      const citySalons = enrichedSalons.filter((s) => s.city.toLowerCase() === city.toLowerCase());
+      const citySalonIds = new Set(citySalons.map((s) => s.id));
+      const citySalonNames = new Set(citySalons.map((s) => s.name));
+      const cityBookings = bookings.filter((b) => (b.salonId && citySalonIds.has(b.salonId)) || (b.salonName && citySalonNames.has(b.salonName)));
+      const cityCustCounts = new Map<number, number>();
+      cityBookings.forEach((b) => cityCustCounts.set(b.userId, (cityCustCounts.get(b.userId) || 0) + 1));
+      const avgRating = citySalons.length
+        ? Number((citySalons.reduce((sum, s) => sum + s.ratingAvg, 0) / citySalons.length).toFixed(1))
+        : 0;
+      return {
+        city,
+        salonsCount: citySalons.length,
+        homeVisitSalonsCount: citySalons.filter((s) => s.offersHomeVisit).length,
+        totalBookings: cityBookings.length,
+        completedBookings: cityBookings.filter((b) => b.bookingStatus === 'COMPLETED').length,
+        uniqueCustomers: cityCustCounts.size,
+        repeatCustomers: Array.from(cityCustCounts.values()).filter((c) => c >= 2).length,
+        gmvInr: cityBookings.filter((b) => b.bookingStatus !== 'CANCELLED').reduce((sum, b) => sum + b.totalAmount, 0),
+        salonWalletBalanceInr: citySalons.reduce((sum, s) => sum + s.walletBalanceInr, 0),
+        avgRating,
+      };
+    }).sort((a, b) => b.salonsCount - a.salonsCount || b.gmvInr - a.gmvInr);
+
+    // Payment & Service Mode Splits
+    const paymentSplit = {
+      WALLET: bookings.filter((b) => b.paymentMode === 'WALLET').length,
+      ONLINE: bookings.filter((b) => b.paymentMode === 'ONLINE').length,
+      CASH: bookings.filter((b) => b.paymentMode === 'CASH').length,
+    };
+    const modeSplit = {
+      AT_SALON: bookings.filter((b) => b.serviceMode === 'AT_SALON').length,
+      AT_HOME: bookings.filter((b) => b.serviceMode === 'AT_HOME').length,
+    };
+
+    const totalSalonWalletPool = enrichedSalons.reduce((sum, s) => sum + s.walletBalanceInr, 0);
 
     return {
       kpis: {
         totalSalons: salons.length,
         liveCitiesCount: liveCities.length,
         liveCities,
-        totalCustomers: Math.max(users.filter((u) => u.role === 'CUSTOMER').length, 1),
+        totalCustomers: customers.length,
+        repeatCustomersCount,
+        repeatCustomerRatePct: customers.length > 0 ? Math.round((repeatCustomersCount / customers.length) * 100) : 0,
         totalBookings: bookings.length,
         pendingBookings: bookings.filter((b) => b.bookingStatus === 'ASSIGNED').length,
-        completedBookings: bookings.filter((b) => b.bookingStatus === 'COMPLETED').length,
+        activeBookings: bookings.filter((b) => b.bookingStatus === 'CONFIRMED' || b.bookingStatus === 'IN_PROGRESS').length,
+        completedBookings: completedBookingsCount,
+        cancelledBookings: cancelledBookingsCount,
+        completionRatePct: bookings.length > 0 ? Math.round((completedBookingsCount / bookings.length) * 100) : 0,
         totalGmvInr: totalGmv,
+        avgOrderValueInr: nonCancelledBookings.length > 0 ? Math.round(totalGmv / nonCancelledBookings.length) : 0,
         subscriptionRevenueInr: subscriptionRevenue,
         customerWalletFloatInr: customerWalletFloat,
-        salonWalletPoolInr: salonPayoutWallet,
+        salonWalletPoolInr: totalSalonWalletPool,
         salonTotalWithdrawnInr: salonTotalWithdrawn,
         openTickets: supportTickets.filter((t) => t.status === 'OPEN').length,
         safetyAlerts: safetyReports.length,
       },
-      salons: salons.map((s) => ({
-        ...s,
-        subscriptionPlan: billingSummary.planLabel,
-        subscriptionExpiresAt: billingSummary.expiresAtFormatted,
-        subscriptionDaysRemaining: billingSummary.daysRemaining,
-        subscriptionLocked: billingSummary.isExpired,
-      })),
+      paymentSplit,
+      modeSplit,
+      cityBreakdown,
+      salons: enrichedSalons,
+      customers,
       bookings,
       walletTransactions,
       paymentLogs,
