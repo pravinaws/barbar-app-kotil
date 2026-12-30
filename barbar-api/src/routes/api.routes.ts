@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { isMysqlActive } from '../config/db';
 import { store } from '../data/store';
 import { AuthenticatedRequest, optionalAuth, requireAuth, signToken } from '../middleware/auth.middleware';
-import { sendWhatsappOtpViaMeta } from '../services/whatsapp.service';
+import { sendSalonBookingAlertViaWhatsapp, sendWhatsappOtpViaMeta } from '../services/whatsapp.service';
 import { createRazorpayOrder, verifyRazorpayPaymentSignature } from '../services/razorpay.service';
 
 export const apiRouter = Router();
@@ -347,8 +347,43 @@ apiRouter.post('/bookings', requireAuth, async (req: AuthenticatedRequest, res: 
     paymentMode,
     redeemPoints: Number(redeemPoints || 0),
   });
+
+  // Notify the specific booked Salon Owner on WhatsApp immediately
+  const allSalons = await store.listSalons();
+  const targetSalon =
+    (salonId ? allSalons.find((s) => s.id === Number(salonId)) : undefined) ||
+    (salonName ? allSalons.find((s) => s.name === salonName) : undefined) ||
+    allSalons[0];
+  const customer = await store.getUserById(req.auth!.userId);
+  let whatsappOwnerAlert = null;
+  if (targetSalon?.ownerMobile) {
+    const servicesSummary = items.map((i: { serviceName: string; quantity?: number }) => `${i.serviceName} x${i.quantity || 1}`).join(', ');
+    const waResult = await sendSalonBookingAlertViaWhatsapp(targetSalon.ownerMobile, {
+      salonName: targetSalon.name,
+      ownerName: targetSalon.ownerName || 'Salon Owner',
+      bookingCode: booking.bookingCode,
+      customerName: customer?.name || 'Barbar Customer',
+      serviceMode: booking.serviceMode,
+      servicesSummary,
+      appointmentDate: booking.appointmentDate,
+      slotTime: booking.slotTime,
+      totalAmount: booking.totalAmount,
+      paymentMode: booking.paymentMode,
+    });
+    whatsappOwnerAlert = {
+      ...waResult,
+      ownerName: targetSalon.ownerName || 'Salon Owner',
+      ownerMobile: targetSalon.ownerMobile,
+      salonName: targetSalon.name,
+    };
+    broadcastEvent('salon_whatsapp_booking_alert', {
+      bookingCode: booking.bookingCode,
+      ...whatsappOwnerAlert,
+    });
+  }
+
   broadcastEvent('booking_created', booking);
-  res.status(201).json({ success: true, booking });
+  res.status(201).json({ success: true, booking, whatsappOwnerAlert });
 });
 
 // --- MEMBERSHIP (IMG_5586) ---

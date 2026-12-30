@@ -663,13 +663,17 @@ class BarbarViewModel : ViewModel() {
                 createdAt = "Just now"
             )
 
+            val bookedSalon = _uiState.value.salons.find { it.id == salonId || it.name == salonName }
+                ?: _uiState.value.salons.firstOrNull()
+            val ownerInfo = bookedSalon?.let { "${it.ownerName} (+91 ${it.ownerMobile})" } ?: "Salon Owner"
+
             _uiState.update {
                 it.copy(
                     cart = emptyList(),
                     user = it.user.copy(walletPoints = (it.user.walletPoints - bcpUsed).coerceAtLeast(0)),
                     bookings = listOf(created) + it.bookings,
                     partnerBookings = listOf(created) + it.partnerBookings,
-                    snackbarMessage = "Booking sent to salon! Service OTP: ${created.serviceOtp}"
+                    snackbarMessage = "Booking sent on WhatsApp to $ownerInfo • OTP: ${created.serviceOtp}"
                 )
             }
             pushNotification(

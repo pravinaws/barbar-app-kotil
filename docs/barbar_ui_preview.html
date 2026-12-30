@@ -461,9 +461,15 @@
       const otp = String(Math.floor(1000 + Math.random() * 9000));
       const code = 'BRB' + String(Date.now()).slice(-6);
       const itemSummary = state.cart.map(c => `${c.svc.name} x${c.qty}`).join(', ');
+      const bookedSalonObj = state.salons.find(s => s.name === state.selectedSalon) || salonsForCurrentCity()[0] || state.salons[0];
+      const ownerName = bookedSalonObj?.ownerName || 'Salon Owner';
+      const ownerMobile = bookedSalonObj?.ownerMobile || '9811022334';
       state.bookings.unshift({
         id: Date.now(), code, mode, customer: state.userName || 'Customer',
-        place: mode === 'AT_SALON' ? state.selectedSalon : state.addressLine,
+        place: mode === 'AT_SALON' ? (bookedSalonObj?.name || state.selectedSalon) : state.addressLine,
+        salonOwnerName: ownerName,
+        salonOwnerMobile: ownerMobile,
+        whatsappAlertSent: true,
         date: '2026-12-30', slot: state.selectedSlot, otp, items: itemSummary,
         subtotal, homeVisitFee, discount, bcpUsed, total, selfieUploaded: false, payoutStatus: 'PENDING',
         payment: state.paymentMode, status: 'PENDING'
@@ -471,16 +477,14 @@
       state.walletPoints = Math.max(0, state.walletPoints - bcpUsed);
       state.notifications.unshift({
         id: Date.now(), mode, cat: 'ORDERS',
-        title: `Booking Sent (${code})`,
-        body: useBcp10
-          ? `100 BCP (10% OFF = ₹${discount}) applied! Wait for salon to accept, then upload haircut selfie to unlock discount & send payout.`
-          : `Tomorrow at ${state.selectedSlot} • Service OTP: ${otp}.`
+        title: `Booking Sent (${code}) • WhatsApp to Salon`,
+        body: `WhatsApp booking alert sent to ${ownerName} (+91 ${ownerMobile}). ${useBcp10 ? `100 BCP (10% OFF = ₹${discount}) applied!` : `Slot: ${state.selectedSlot} • OTP: ${otp}.`}`
       });
-      showAndroidPush(`Booking Sent (${code})`, useBcp10 ? `100 BCP (10% OFF = ₹${discount}) applied! Waiting for salon acceptance.` : `Scheduled for ${state.selectedSlot} • OTP: ${otp}`);
+      showAndroidPush(`💬 WhatsApp Sent → ${ownerName}`, `Booking ${code} (${itemSummary} • ₹${total}) sent to +91 ${ownerMobile}`);
       state.cart = [];
       state.usePoints = false;
       persistAndBroadcast('booking_created');
-      showToast(`Booking ${code} sent to Salon for acceptance!`);
+      showToast(`Booking ${code} sent via WhatsApp to ${ownerName} (+91 ${ownerMobile})!`);
       go('bookings');
     }
 
@@ -2131,6 +2135,15 @@
                         </span>`).join('')}
                     </div>
                   </div>
+
+                  ${b.salonOwnerMobile ? (() => {
+                    const waMsg = encodeURIComponent(`💈 New Barbar Booking (${b.code})\nCustomer: ${b.customer}\nServices: ${b.items}\nSlot: ${b.date} at ${b.slot}\nAmount: ₹${b.total}`);
+                    return `
+                    <div class="px-2.5 py-1.5 rounded-xl bg-[#F0FDF4] border border-[#86EFAC] flex items-center justify-between gap-2 text-[11px]">
+                      <span class="text-[#15803D] font-semibold truncate">💬 WhatsApp sent to ${b.salonOwnerName || 'Owner'} (+91 ${b.salonOwnerMobile})</span>
+                      <a href="https://wa.me/91${b.salonOwnerMobile}?text=${waMsg}" target="_blank" class="px-2 py-0.5 rounded-md bg-[#15803D] text-white font-bold text-[10px] shrink-0">Open WA</a>
+                    </div>`;
+                  })() : ''}
 
                   ${b.selfiePhotos && b.selfiePhotos.length ? `
                     <div class="space-y-1.5">
