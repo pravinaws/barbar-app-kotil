@@ -663,7 +663,7 @@ class BarbarViewModel : ViewModel() {
                 createdAt = "Just now"
             )
 
-            val bookedSalon = _uiState.value.salons.find { it.id == salonId || it.name == salonName }
+            val bookedSalon = _uiState.value.salons.find { it.name == created.salonName }
                 ?: _uiState.value.salons.firstOrNull()
             val ownerInfo = bookedSalon?.let {
                 val digits = it.ownerMobile.filter(Char::isDigit).takeLast(10)
