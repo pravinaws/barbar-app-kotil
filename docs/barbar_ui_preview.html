@@ -7,9 +7,45 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <style>
+    .leaflet-container { font-family: inherit; z-index: 1; }
+    .leaflet-control-attribution { font-size: 9px !important; background: rgba(255,255,255,0.75) !important; }
+    .barbar-osm-pin {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transform: translate(-50%, -100%);
+    }
+    .barbar-osm-pin-head {
+      width: 34px;
+      height: 34px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      background: linear-gradient(135deg, #0F172A 0%, #1E293B 60%, #D97706 100%);
+      border: 2.5px solid #FCD34D;
+      box-shadow: 0 6px 14px rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .barbar-osm-pin-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: #FEF3C7;
+      transform: rotate(45deg);
+    }
+    .barbar-osm-pin-shadow {
+      width: 14px;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.35);
+      margin-top: 3px;
+    }
     .phone-scroll::-webkit-scrollbar { width: 4px; }
     .phone-scroll::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 999px; }
     @keyframes logoPop {
@@ -201,6 +237,9 @@
       city: 'Delhi',
       isServiceable: true,
       locQuery: '',
+      locResults: [],
+      locSearching: false,
+      locReversing: false,
       pinX: 48,
       pinY: 42,
       pinPlace: openMapPlaces[0],
@@ -365,17 +404,27 @@
       return [...new Set(state.salons.map(s => (s.city || '').trim()).filter(Boolean))];
     }
 
+    function canonicalCityName(cityName, fullAddress = '') {
+      const raw = `${cityName || ''} ${fullAddress || ''}`.toLowerCase();
+      if (/\bnew delhi\b|\bdelhi\b/.test(raw)) return 'Delhi';
+      if (/\bgurugram\b|\bgurgaon\b/.test(raw)) return 'Gurugram';
+      if (/\bnoida\b|\bgautam buddha nagar\b/.test(raw)) return 'Noida';
+      if (/\bghaziabad\b/.test(raw)) return 'Ghaziabad';
+      if (/\bfaridabad\b/.test(raw)) return 'Faridabad';
+      return (cityName || '').trim() || 'Delhi';
+    }
+
     function isCityLive(cityName) {
-      const target = (cityName || '').trim().toLowerCase();
+      const target = canonicalCityName(cityName).toLowerCase();
       if (!target) return false;
-      return registeredLiveCities().some(c => c.toLowerCase() === target);
+      return registeredLiveCities().some(c => canonicalCityName(c).toLowerCase() === target);
     }
 
     function salonsForCurrentCity() {
-      const target = (state.city || '').trim().toLowerCase();
+      const target = canonicalCityName(state.city).toLowerCase();
       if (!target) return [];
       // Strictly local salons in the customer's selected location/city only
-      return state.salons.filter(s => s.city && s.city.trim().toLowerCase() === target);
+      return state.salons.filter(s => s.city && canonicalCityName(s.city).toLowerCase() === target);
     }
 
     function showAndroidPush(title, body) {
@@ -978,28 +1027,298 @@
       }
     }
 
-    // Location Actions
+    // Location Actions (OpenStreetMap + Leaflet + Nominatim Search & Reverse Geocode + GPS)
+    let osmMap = null;
+    let osmMarker = null;
+    let locSearchTimer = null;
+
+    function destroyOsmMap() {
+      if (osmMap) {
+        try { osmMap.remove(); } catch {}
+        osmMap = null;
+        osmMarker = null;
+      }
+    }
+
+    function normalizeOsmPlace(raw) {
+      const addr = raw.fullAddress || raw.addr || raw.display_name || '';
+      const city = canonicalCityName(raw.city || 'Delhi', addr);
+      return {
+        title: raw.title || raw.name || (addr || 'Pinned Location').split(',')[0],
+        addr,
+        city,
+        lat: Number(raw.lat || 28.6315),
+        lng: Number(raw.lng != null ? raw.lng : (raw.lon || 77.2167))
+      };
+    }
+
+    function escapeHtmlAttr(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function updateLocationReadoutCard() {
+      const p = state.pinPlace || openMapPlaces[0];
+      const liveNow = isCityLive(p.city);
+      const titleEl = document.getElementById('locPinTitle');
+      const addrEl = document.getElementById('locPinAddr');
+      const coordsEl = document.getElementById('locPinCoords');
+      const badgeEl = document.getElementById('locPinBadge');
+      if (titleEl) titleEl.textContent = state.locReversing ? 'Locating address...' : `${p.title}, ${p.city}`;
+      if (addrEl) addrEl.textContent = state.locReversing ? 'Fetching street details from OpenStreetMap...' : p.addr;
+      if (coordsEl) coordsEl.textContent = `GPS: ${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)}`;
+      if (badgeEl) {
+        badgeEl.className = `px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${liveNow ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`;
+        badgeEl.textContent = liveNow ? '● LIVE' : 'Arriving Soon';
+      }
+    }
+
+    function renderLocationDropdown() {
+      const box = document.getElementById('locSearchResults');
+      if (!box) return;
+      const q = (state.locQuery || '').trim();
+      if (!q && !state.locSearching) {
+        box.innerHTML = '';
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+      if (state.locSearching && !state.locResults.length) {
+        box.innerHTML = `<div class="p-3 text-xs text-gray-500 flex items-center gap-2"><span class="inline-block w-3 h-3 rounded-full border-2 border-[#0F172A] border-t-transparent animate-spin"></span>Searching OpenStreetMap places...</div>`;
+        return;
+      }
+      if (!state.locResults.length) {
+        box.innerHTML = `<div class="p-3 text-xs text-gray-500">No places found for "${escapeHtmlAttr(q)}". Try a city, landmark, or drag the pin on the map.</div>`;
+        return;
+      }
+      box.innerHTML = state.locResults.map((p, idx) => {
+        const isLive = isCityLive(p.city);
+        return `
+          <button onclick="selectOsmSearchResult(${idx})" class="w-full p-2.5 text-left hover:bg-[#FFFBEB] cursor-pointer flex items-start justify-between gap-2 transition">
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-xs text-[#0F172A] truncate">📍 ${escapeHtmlAttr(p.title)}, ${escapeHtmlAttr(p.city)}</div>
+              <div class="text-[11px] text-gray-500 truncate mt-0.5">${escapeHtmlAttr(p.addr)}</div>
+            </div>
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${isLive ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}">${isLive ? 'LIVE' : 'Soon'}</span>
+          </button>`;
+      }).join('');
+    }
+
+    function onLocationSearchInput(val) {
+      state.locQuery = val;
+      const clearBtn = document.getElementById('locClearBtn');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !val.trim());
+      if (locSearchTimer) clearTimeout(locSearchTimer);
+      const q = val.trim();
+      if (!q) {
+        state.locResults = [];
+        state.locSearching = false;
+        renderLocationDropdown();
+        return;
+      }
+      // Instant local pre-match while OpenStreetMap Nominatim responds
+      const lower = q.toLowerCase();
+      const localMatches = openMapPlaces
+        .filter(p => p.title.toLowerCase().includes(lower) || p.city.toLowerCase().includes(lower) || p.addr.toLowerCase().includes(lower))
+        .map(normalizeOsmPlace);
+      state.locResults = localMatches;
+      state.locSearching = true;
+      renderLocationDropdown();
+
+      locSearchTimer = setTimeout(async () => {
+        try {
+          let results = null;
+          if (window.location.protocol !== 'file:') {
+            const resp = await fetch(`/api/v1/locations/search?q=${encodeURIComponent(q)}`);
+            if (resp.ok) {
+              const data = await resp.json();
+              if (data.success && Array.isArray(data.results) && data.results.length) {
+                results = data.results.map(normalizeOsmPlace);
+              }
+            }
+          }
+          if (!results) {
+            const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&countrycodes=in&q=${encodeURIComponent(q)}`;
+            const resp = await fetch(nomUrl, { headers: { 'Accept-Language': 'en' } });
+            if (resp.ok) {
+              const arr = await resp.json();
+              if (Array.isArray(arr) && arr.length) {
+                results = arr.map(d => normalizeOsmPlace({
+                  title: d.name || d.address?.suburb || d.address?.neighbourhood || d.display_name.split(',')[0],
+                  fullAddress: d.display_name,
+                  city: d.address?.city || d.address?.town || d.address?.state_district || d.address?.county || d.display_name.split(',')[0],
+                  lat: Number(d.lat),
+                  lng: Number(d.lon)
+                }));
+              }
+            }
+          }
+          if (state.locQuery.trim() === q) {
+            state.locResults = results && results.length ? results : localMatches;
+            state.locSearching = false;
+            renderLocationDropdown();
+          }
+        } catch {
+          if (state.locQuery.trim() === q) {
+            state.locResults = localMatches;
+            state.locSearching = false;
+            renderLocationDropdown();
+          }
+        }
+      }, 320);
+    }
+
+    function clearLocationSearch() {
+      state.locQuery = '';
+      state.locResults = [];
+      state.locSearching = false;
+      const inp = document.getElementById('locSearchInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+      const clearBtn = document.getElementById('locClearBtn');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      renderLocationDropdown();
+    }
+
+    function selectOsmSearchResult(idx) {
+      const p = state.locResults[idx];
+      if (!p) return;
+      state.pinPlace = normalizeOsmPlace(p);
+      state.locQuery = '';
+      state.locResults = [];
+      state.locSearching = false;
+      const inp = document.getElementById('locSearchInput');
+      if (inp) inp.value = '';
+      const clearBtn = document.getElementById('locClearBtn');
+      if (clearBtn) clearBtn.classList.add('hidden');
+      renderLocationDropdown();
+      if (osmMap && osmMarker) {
+        osmMap.flyTo([state.pinPlace.lat, state.pinPlace.lng], 15, { duration: 0.65 });
+        osmMarker.setLatLng([state.pinPlace.lat, state.pinPlace.lng]);
+      }
+      updateLocationReadoutCard();
+    }
+
+    async function reverseGeocodePin(lat, lng) {
+      const fixedLat = Number(Number(lat).toFixed(5));
+      const fixedLng = Number(Number(lng).toFixed(5));
+      state.pinPlace = { ...state.pinPlace, lat: fixedLat, lng: fixedLng };
+      state.locReversing = true;
+      updateLocationReadoutCard();
+
+      try {
+        let resolved = null;
+        if (window.location.protocol !== 'file:') {
+          const resp = await fetch(`/api/v1/locations/reverse?lat=${fixedLat}&lng=${fixedLng}`);
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data.success && data.location) resolved = normalizeOsmPlace(data.location);
+          }
+        }
+        if (!resolved) {
+          const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${fixedLat}&lon=${fixedLng}`, {
+            headers: { 'Accept-Language': 'en' }
+          });
+          if (resp.ok) {
+            const d = await resp.json();
+            if (d.display_name) {
+              const city = d.address?.city || d.address?.town || d.address?.state_district || d.address?.county || 'Delhi';
+              const title = d.address?.suburb || d.address?.neighbourhood || d.address?.road || city;
+              resolved = normalizeOsmPlace({ title, fullAddress: d.display_name, city, lat: fixedLat, lng: fixedLng });
+            }
+          }
+        }
+        if (!resolved) {
+          const nearest = openMapPlaces.reduce((best, p) => {
+            const dBest = Math.hypot(best.lat - fixedLat, best.lng - fixedLng);
+            const dCur = Math.hypot(p.lat - fixedLat, p.lng - fixedLng);
+            return dCur < dBest ? p : best;
+          }, openMapPlaces[0]);
+          resolved = normalizeOsmPlace({ ...nearest, lat: fixedLat, lng: fixedLng });
+        }
+        state.pinPlace = resolved;
+      } catch {
+        // Keep coordinates with previous place label
+      } finally {
+        state.locReversing = false;
+        updateLocationReadoutCard();
+      }
+    }
+
+    function useCurrentGpsLocation() {
+      if (!navigator.geolocation) {
+        showToast('GPS Geolocation not supported in this browser');
+        return;
+      }
+      showToast('Locating your current GPS position...');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          if (osmMap && osmMarker) {
+            osmMap.flyTo([lat, lng], 16, { duration: 0.7 });
+            osmMarker.setLatLng([lat, lng]);
+          }
+          reverseGeocodePin(lat, lng);
+          showToast('📍 Current GPS location pinned!');
+        },
+        (err) => {
+          showToast(err.code === 1 ? 'Location permission denied — drag pin or search area' : 'Could not get GPS fix — drag pin or search area');
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+      );
+    }
+
+    function initOsmLeafletMap() {
+      const el = document.getElementById('osmLeafletMap');
+      if (!el) return;
+      destroyOsmMap();
+      if (typeof L === 'undefined') {
+        el.innerHTML = `<div class="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-[#EBF5FB] text-xs text-gray-600"><div class="font-bold text-[#0F172A] mb-1">OpenStreetMap Map View</div><div>Map tiles require internet access. You can still search areas above.</div></div>`;
+        return;
+      }
+      const p = normalizeOsmPlace(state.pinPlace || openMapPlaces[0]);
+      state.pinPlace = p;
+      osmMap = L.map(el, { zoomControl: false, attributionControl: true }).setView([p.lat, p.lng], 15);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(osmMap);
+      L.control.zoom({ position: 'bottomright' }).addTo(osmMap);
+
+      const pinIcon = L.divIcon({
+        className: '',
+        html: `<div class="barbar-osm-pin"><div class="barbar-osm-pin-head"><div class="barbar-osm-pin-dot"></div></div><div class="barbar-osm-pin-shadow"></div></div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+
+      osmMarker = L.marker([p.lat, p.lng], { draggable: true, icon: pinIcon }).addTo(osmMap);
+      osmMarker.on('dragend', () => {
+        const pos = osmMarker.getLatLng();
+        osmMap.panTo(pos, { animate: true });
+        reverseGeocodePin(pos.lat, pos.lng);
+      });
+      osmMap.on('click', (e) => {
+        osmMarker.setLatLng(e.latlng);
+        osmMap.panTo(e.latlng, { animate: true });
+        reverseGeocodePin(e.latlng.lat, e.latlng.lng);
+      });
+      setTimeout(() => { if (osmMap) osmMap.invalidateSize(); }, 120);
+      updateLocationReadoutCard();
+    }
+
     function pickPlaceResult(idx) {
       const p = openMapPlaces[idx];
-      state.pinPlace = p; state.pinX = p.x; state.pinY = p.y; state.locQuery = '';
+      if (!p) return;
+      state.pinPlace = normalizeOsmPlace(p);
       confirmPinnedLocation();
     }
-    function moveMapPin(evt) {
-      const rect = evt.currentTarget.getBoundingClientRect();
-      const x = Math.max(8, Math.min(92, Math.round(((evt.clientX - rect.left) / rect.width) * 100)));
-      const y = Math.max(10, Math.min(90, Math.round(((evt.clientY - rect.top) / rect.height) * 100)));
-      state.pinX = x; state.pinY = y;
-      let nearest = openMapPlaces[0], best = 9999;
-      openMapPlaces.forEach(p => { const d = Math.hypot(p.x - x, p.y - y); if (d < best) { best = d; nearest = p; } });
-      state.pinPlace = { ...nearest, lat: Number((nearest.lat + (50 - y) * 0.0012).toFixed(4)), lng: Number((nearest.lng + (x - 50) * 0.0012).toFixed(4)) };
-      render();
-    }
     function confirmPinnedLocation() {
-      const p = state.pinPlace;
+      const p = normalizeOsmPlace(state.pinPlace || openMapPlaces[0]);
       const liveNow = isCityLive(p.city);
       state.locationTitle = p.title; state.addressLine = p.addr; state.city = p.city; state.isServiceable = liveNow;
       const nearby = salonsForCurrentCity();
       if (nearby.length) state.selectedSalon = nearby[0].name;
+      destroyOsmMap();
       persistAndBroadcast('location_updated');
       showToast(liveNow ? `Location synced: ${p.title}, ${p.city} (${nearby.length} salons live)` : `${p.title}, ${p.city} (Arriving Soon)`);
       go('tab_home');
@@ -2232,29 +2551,46 @@
             <p class="text-gray-600">Barbar is a mobile-first grooming platform connecting customers and verified salons for At-Home and At-Salon appointments with OTP verification, Cash Points rewards, and transparent pricing.</p>
           </div>`;
       } else if (state.screen === 'location') {
-        const q = state.locQuery.trim().toLowerCase();
-        const matches = q ? openMapPlaces.map((p, idx) => ({ p, idx })).filter(({ p }) => p.title.toLowerCase().includes(q) || p.city.toLowerCase().includes(q)) : [];
+        const p = normalizeOsmPlace(state.pinPlace || openMapPlaces[0]);
+        const liveNow = isCityLive(p.city);
         body.innerHTML = `
           <div class="flex flex-col h-full bg-white">
-            <div class="p-3.5 border-b border-gray-100 space-y-2">
-              <div class="flex items-center gap-3"><button onclick="go('tab_home')" class="text-lg font-bold cursor-pointer">←</button><span class="font-bold text-sm">Select a location</span></div>
-              <input id="locSearchInput" value="${state.locQuery}" oninput="state.locQuery=this.value; render(); const el=document.getElementById('locSearchInput'); el.focus(); el.setSelectionRange(this.value.length,this.value.length);"
-                placeholder="Search area or city (Delhi, Noida, Kalyan...)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#0F172A]" />
-              ${matches.length ? `<div class="rounded-xl border border-gray-200 divide-y divide-gray-100 max-h-36 overflow-y-auto">${matches.map(({p,idx}) => { const isLive = isCityLive(p.city); return `<button onclick="pickPlaceResult(${idx})" class="w-full p-2 text-left hover:bg-[#FFFBEB] cursor-pointer flex justify-between text-xs"><span class="font-bold truncate">📍 ${p.title}, ${p.city}</span><span class="${isLive?'text-[#0F172A]':'text-gray-400'} font-bold">${isLive?'LIVE':'Soon'}</span></button>`; }).join('')}</div>` : ''}
-            </div>
-            <div onclick="moveMapPin(event)" class="relative flex-1 bg-[#EBF5FB] overflow-hidden cursor-crosshair select-none" style="background-image: linear-gradient(to right, rgba(2,132,199,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(2,132,199,0.12) 1px, transparent 1px); background-size: 28px 28px;">
-              <div class="absolute top-2 left-2 px-2 py-1 rounded bg-white/90 text-xs font-semibold text-gray-600 pointer-events-none">OpenStreetMap • Tap to move pin</div>
-              <div style="left:${state.pinX}%; top:${state.pinY}%" class="absolute -translate-x-1/2 -translate-y-full transition-all duration-150 pointer-events-none flex flex-col items-center">
-                <div class="px-2 py-0.5 rounded bg-[#111111] text-white text-xs font-bold shadow">${state.pinPlace.title}</div>
-                <div class="text-2xl leading-none">📍</div>
+            <div class="p-3.5 border-b border-gray-100 space-y-2 relative z-[1000] bg-white">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                  <button onclick="destroyOsmMap(); go('tab_home')" class="text-lg font-bold cursor-pointer">←</button>
+                  <span class="font-bold text-sm text-[#0F172A]">Select a location</span>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] text-[10px] font-bold">OpenStreetMap</span>
+              </div>
+              <div class="relative">
+                <input id="locSearchInput" value="${escapeHtmlAttr(state.locQuery)}" oninput="onLocationSearchInput(this.value)"
+                  placeholder="Search area, street or city (Delhi, Bandra, Pune...)" autocomplete="off"
+                  class="w-full bg-white border border-gray-300 rounded-xl pl-3 pr-8 py-2 text-xs outline-none focus:border-[#0F172A]" />
+                <button id="locClearBtn" onclick="clearLocationSearch()" class="${state.locQuery.trim() ? '' : 'hidden'} absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 text-[11px] font-bold flex items-center justify-center cursor-pointer">✕</button>
+                <div id="locSearchResults" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl border border-gray-200 shadow-xl divide-y divide-gray-100 max-h-52 overflow-y-auto z-[1100]"></div>
               </div>
             </div>
+            <div class="relative flex-1 min-h-[260px] bg-[#EBF5FB] overflow-hidden">
+              <div id="osmLeafletMap" class="w-full h-full"></div>
+              <div class="absolute top-2.5 left-2.5 z-[450] px-2.5 py-1 rounded-full bg-[#0F172A]/85 text-white text-[10px] font-semibold shadow pointer-events-none">
+                Drag pin or tap map to adjust
+              </div>
+              <button onclick="useCurrentGpsLocation()" class="absolute bottom-3 left-2.5 z-[450] px-3 py-1.5 rounded-full bg-white border border-gray-200 text-[#0F172A] text-[11px] font-bold shadow-md hover:bg-[#FFFBEB] active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+                <span class="text-[#D97706] text-sm leading-none">◎</span> Use Current GPS
+              </button>
+            </div>
             <div class="p-3.5 bg-white border-t border-gray-200 space-y-2">
-              <div class="font-bold text-sm">${state.pinPlace.title}, ${state.pinPlace.city}</div>
-              <div class="text-xs text-gray-500 truncate">${state.pinPlace.addr}</div>
+              <div class="flex items-center justify-between gap-2">
+                <div id="locPinTitle" class="font-bold text-sm text-[#0F172A] truncate">${escapeHtmlAttr(p.title)}, ${escapeHtmlAttr(p.city)}</div>
+                <span id="locPinBadge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${liveNow ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}">${liveNow ? '● LIVE' : 'Arriving Soon'}</span>
+              </div>
+              <div id="locPinAddr" class="text-xs text-gray-500 line-clamp-2">${escapeHtmlAttr(p.addr)}</div>
+              <div id="locPinCoords" class="text-[10px] font-mono text-gray-400">GPS: ${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)}</div>
               <button onclick="confirmPinnedLocation()" class="w-full py-3 rounded-xl sky-btn-pattern text-white font-bold text-xs shadow-sm cursor-pointer">Confirm Location for Listing Area</button>
             </div>
           </div>`;
+        setTimeout(initOsmLeafletMap, 0);
       } else if (state.screen === 'partner_dashboard') {
         const rev = state.bookings.filter(b => b.status !== 'CANCELLED').reduce((s, b) => s + b.total, 0);
         const tallyToday = state.dailyTally.filter(e => e.date === '2026-12-30').reduce((s, e) => s + e.amount, 0);
